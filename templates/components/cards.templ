@@ -1,0 +1,80 @@
+package components
+
+import "fmt"
+
+templ Card() {
+	<div class="card">
+		{ children... }
+	</div>
+}
+
+templ CardHeader(title string) {
+	<div class="card-header">
+		<h3 class="card-title">{ title }</h3>
+		{ children... }
+	</div>
+}
+
+templ CardBody() {
+	<div class="card-body">
+		{ children... }
+	</div>
+}
+
+templ CardFooter() {
+	<div class="card-footer">
+		{ children... }
+	</div>
+}
+
+templ StatCard(label string, value int64, href string, color string) {
+	<a href={ templ.SafeURL(href) } class={ "stat-card", "stat-" + color }>
+		<span class="stat-value">{ fmt.Sprint(value) }</span>
+		<span class="stat-label">{ label }</span>
+	</a>
+}
+
+templ ItemCard(id, name, category, imageURL string, price float64, promo bool) {
+	<div class="item-card" id={ "item-" + id }>
+		<div class="item-image">
+			if imageURL != "" {
+				<img src={ imageURL } alt={ name } loading="lazy"/>
+			} else {
+				<div class="item-placeholder"></div>
+			}
+			if promo {
+				@Badge("ON SALE", "promo")
+			}
+		</div>
+		<div class="item-info">
+			<h4 class="item-name">{ name }</h4>
+			if category != "" {
+				<span class="item-category">{ category }</span>
+			}
+			<span class="item-price">{ fmt.Sprintf("$%.2f", price) }</span>
+		</div>
+		<button
+			class="btn btn-primary btn-sm"
+			hx-post={ "/partials/cart/add?item_id=" + id }
+			hx-target="#cart-count"
+			hx-swap="innerHTML"
+		>
+			Add to Cart
+		</button>
+	</div>
+}
+
+templ Badge(label, badgeType string) {
+	<span class={ "badge", "badge-" + badgeType }>{ label }</span>
+}
+
+templ RoleBadge(role string) {
+	switch role {
+		case "admin":
+			@Badge("Admin", "danger")
+		case "manager":
+			@Badge("Manager", "warning")
+		default:
+			@Badge("User", "info")
+	}
+}

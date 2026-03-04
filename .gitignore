@@ -1,0 +1,53 @@
+# Binaries
+bin/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Test binary
+*.test
+
+# Output of go coverage tool
+*.out
+
+# Go workspace file
+go.work
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Build artifacts
+tmp/
+dist/
+
+# Generated files
+*_templ.go
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Database
+*.db
+*.sqlite
+
+# Logs
+*.log
+build-errors.log
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Node (if using for CSS processing)
+node_modules/
+
+# Nix
+result
+result-*

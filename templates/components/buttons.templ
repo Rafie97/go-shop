@@ -1,0 +1,68 @@
+package components
+
+templ Button(label string, btnType string) {
+	<button type="submit" class={ "btn", "btn-" + btnType }>
+		{ label }
+	</button>
+}
+
+templ ButtonLink(label, href, btnType string) {
+	<a href={ templ.SafeURL(href) } class={ "btn", "btn-" + btnType }>
+		{ label }
+	</a>
+}
+
+templ ButtonHtmx(label, method, url, target, swap, btnType string) {
+	<button
+		type="button"
+		class={ "btn", "btn-" + btnType }
+		if method == "get" {
+			hx-get={ url }
+		}
+		if method == "post" {
+			hx-post={ url }
+		}
+		if method == "put" {
+			hx-put={ url }
+		}
+		if method == "patch" {
+			hx-patch={ url }
+		}
+		if method == "delete" {
+			hx-delete={ url }
+			hx-confirm="Are you sure?"
+		}
+		hx-target={ target }
+		hx-swap={ swap }
+	>
+		{ label }
+	</button>
+}
+
+templ IconButton(ariaLabel, method, url, target, btnType string) {
+	<button
+		type="button"
+		class={ "btn", "btn-icon", "btn-" + btnType }
+		aria-label={ ariaLabel }
+		if method == "get" {
+			hx-get={ url }
+		}
+		if method == "post" {
+			hx-post={ url }
+		}
+		if method == "delete" {
+			hx-delete={ url }
+			hx-confirm="Are you sure?"
+		}
+		hx-target={ target }
+		hx-swap="outerHTML"
+	>
+		{ children... }
+	</button>
+}
+
+templ ButtonGroup() {
+	<div class="btn-group">
+		{ children... }
+	</div>
+}

@@ -1,0 +1,153 @@
+package components
+
+import "fmt"
+
+templ Input(name, label, inputType string, required bool) {
+	<div class="form-group">
+		<label for={ name } class="form-label">{ label }</label>
+		<input
+			type={ inputType }
+			id={ name }
+			name={ name }
+			class="form-input"
+			if required {
+				required
+			}
+		/>
+	</div>
+}
+
+templ InputWithValue(name, label, inputType, value string, required bool) {
+	<div class="form-group">
+		<label for={ name } class="form-label">{ label }</label>
+		<input
+			type={ inputType }
+			id={ name }
+			name={ name }
+			value={ value }
+			class="form-input"
+			if required {
+				required
+			}
+		/>
+	</div>
+}
+
+templ InputNumber(name, label string, value int, min, max int, required bool) {
+	<div class="form-group">
+		<label for={ name } class="form-label">{ label }</label>
+		<input
+			type="number"
+			id={ name }
+			name={ name }
+			value={ fmt.Sprint(value) }
+			min={ fmt.Sprint(min) }
+			max={ fmt.Sprint(max) }
+			class="form-input"
+			if required {
+				required
+			}
+		/>
+	</div>
+}
+
+templ InputPrice(name, label string, value float64, required bool) {
+	<div class="form-group">
+		<label for={ name } class="form-label">{ label }</label>
+		<input
+			type="number"
+			id={ name }
+			name={ name }
+			value={ fmt.Sprintf("%.2f", value) }
+			step="0.01"
+			min="0"
+			class="form-input"
+			if required {
+				required
+			}
+		/>
+	</div>
+}
+
+templ Textarea(name, label, value string, rows int, required bool) {
+	<div class="form-group">
+		<label for={ name } class="form-label">{ label }</label>
+		<textarea
+			id={ name }
+			name={ name }
+			class="form-textarea"
+			rows={ fmt.Sprint(rows) }
+			if required {
+				required
+			}
+		>{ value }</textarea>
+	</div>
+}
+
+templ Checkbox(name, label string, checked bool) {
+	<div class="form-group form-checkbox">
+		<input
+			type="checkbox"
+			id={ name }
+			name={ name }
+			class="form-checkbox-input"
+			if checked {
+				checked
+			}
+		/>
+		<label for={ name } class="form-checkbox-label">{ label }</label>
+	</div>
+}
+
+templ Toggle(name, label string, checked bool, hxPatch string, hxTarget string) {
+	<label class="toggle">
+		<input
+			type="checkbox"
+			name={ name }
+			if checked {
+				checked
+			}
+			if hxPatch != "" {
+				hx-patch={ hxPatch }
+				hx-target={ hxTarget }
+				hx-swap="outerHTML"
+			}
+		/>
+		<span class="toggle-slider"></span>
+		<span class="toggle-label">{ label }</span>
+	</label>
+}
+
+templ Select(name, label string, options []SelectOption, selected string) {
+	<div class="form-group">
+		<label for={ name } class="form-label">{ label }</label>
+		<select id={ name } name={ name } class="form-select">
+			for _, opt := range options {
+				<option
+					value={ opt.Value }
+					if opt.Value == selected {
+						selected
+					}
+				>{ opt.Label }</option>
+			}
+		</select>
+	</div>
+}
+
+type SelectOption struct {
+	Value string
+	Label string
+}
+
+templ SearchInput(name, placeholder, hxGet, hxTarget string) {
+	<input
+		type="search"
+		name={ name }
+		placeholder={ placeholder }
+		class="search-input"
+		hx-get={ hxGet }
+		hx-target={ hxTarget }
+		hx-trigger="input changed delay:300ms, search"
+		hx-swap="innerHTML"
+	/>
+}

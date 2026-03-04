@@ -1,0 +1,117 @@
+package components
+
+templ Toast(message, toastType string) {
+	<div class={ "toast", "toast-" + toastType } role="alert">
+		<span class="toast-message">{ message }</span>
+		<button class="toast-close" onclick="this.parentElement.remove()">&times;</button>
+	</div>
+}
+
+templ Modal(id, title string) {
+	<div id={ id } class="modal" aria-hidden="true">
+		<div class="modal-overlay" onclick={ closeModal(id) }></div>
+		<div class="modal-content">
+			<div class="modal-header">
+				<h3 class="modal-title">{ title }</h3>
+				<button class="modal-close" onclick={ closeModal(id) }>&times;</button>
+			</div>
+			<div class="modal-body">
+				{ children... }
+			</div>
+		</div>
+	</div>
+}
+
+script closeModal(id string) {
+	document.getElementById(id).setAttribute('aria-hidden', 'true');
+}
+
+script openModal(id string) {
+	document.getElementById(id).setAttribute('aria-hidden', 'false');
+}
+
+templ Loading() {
+	<div class="loading">
+		<div class="loading-spinner"></div>
+	</div>
+}
+
+templ LoadingOverlay() {
+	<div class="loading-overlay">
+		<div class="loading-spinner"></div>
+	</div>
+}
+
+templ EmptyState(message, icon string) {
+	<div class="empty-state">
+		<div class="empty-icon">
+			{ icon }
+		</div>
+		<p class="empty-message">{ message }</p>
+		{ children... }
+	</div>
+}
+
+templ PageHeader(title string) {
+	<header class="page-header">
+		<h1 class="page-title">{ title }</h1>
+		{ children... }
+	</header>
+}
+
+templ Grid(cols int) {
+	<div class={ gridClass(cols) }>
+		{ children... }
+	</div>
+}
+
+func gridClass(cols int) string {
+	switch cols {
+	case 2:
+		return "grid grid-2"
+	case 3:
+		return "grid grid-3"
+	case 4:
+		return "grid grid-4"
+	default:
+		return "grid"
+	}
+}
+
+templ Table() {
+	<div class="table-container">
+		<table class="table">
+			{ children... }
+		</table>
+	</div>
+}
+
+templ Pagination(currentPage, totalPages int, baseURL string) {
+	if totalPages > 1 {
+		<nav class="pagination">
+			if currentPage > 1 {
+				<a
+					href={ templ.SafeURL(baseURL + "?page=" + string(rune(currentPage-1))) }
+					class="pagination-link"
+					hx-get={ baseURL + "?page=" + string(rune(currentPage-1)) }
+					hx-push-url="true"
+				>
+					Previous
+				</a>
+			}
+			<span class="pagination-info">
+				Page { string(rune(currentPage)) } of { string(rune(totalPages)) }
+			</span>
+			if currentPage < totalPages {
+				<a
+					href={ templ.SafeURL(baseURL + "?page=" + string(rune(currentPage+1))) }
+					class="pagination-link"
+					hx-get={ baseURL + "?page=" + string(rune(currentPage+1)) }
+					hx-push-url="true"
+				>
+					Next
+				</a>
+			}
+		</nav>
+	}
+}

@@ -1,0 +1,71 @@
+package pages
+
+import (
+	"github.com/rafa/go-shop/templates/layouts"
+	"github.com/rafa/go-shop/templates/components"
+	"github.com/rafa/go-shop/internal/models"
+	"fmt"
+)
+
+templ Promo(items []models.Item) {
+	@layouts.AppPage("Promos", "promo") {
+		@PromoContent(items)
+	}
+}
+
+templ PromoContent(items []models.Item) {
+	<div class="promo-page">
+		@components.PageHeader("On Sale") {
+			<button
+				class="btn btn-ghost"
+				hx-get="/promo"
+				hx-target="#main-content"
+				hx-swap="innerHTML"
+			>
+				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20">
+					<path d="M23 4v6h-6"></path>
+					<path d="M1 20v-6h6"></path>
+					<path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10"></path>
+					<path d="M20.49 15a9 9 0 0 1-14.85 3.36L1 14"></path>
+				</svg>
+			</button>
+		}
+
+		if len(items) == 0 {
+			@components.EmptyState("No items on sale right now", "🏷️")
+		} else {
+			<div class="promo-grid" id="promo-grid">
+				for _, item := range items {
+					@PromoCard(item)
+				}
+			</div>
+		}
+	</div>
+}
+
+templ PromoCard(item models.Item) {
+	<div class="promo-card" id={ "promo-" + item.ID.String() }>
+		<div class="promo-image">
+			if item.ImageLink.Valid && item.ImageLink.String != "" {
+				<img src={ item.ImageLink.String } alt={ item.Name } loading="lazy"/>
+			} else {
+				<div class="promo-placeholder"></div>
+			}
+			@components.Badge("ON SALE", "promo")
+		</div>
+		<div class="promo-info">
+			<h4 class="promo-name">{ item.Name }</h4>
+			if item.Category.Valid {
+				<span class="promo-category">{ item.Category.String }</span>
+			}
+			<span class="promo-price">{ fmt.Sprintf("$%.2f", item.Price) }</span>
+		</div>
+		<button
+			class="btn btn-primary"
+			hx-post={ "/partials/cart/add?item_id=" + item.ID.String() }
+			hx-swap="none"
+		>
+			Add to Cart
+		</button>
+	</div>
+}

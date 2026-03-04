@@ -1,0 +1,125 @@
+package pages
+
+import (
+	"github.com/rafa/go-shop/templates/layouts"
+	"github.com/rafa/go-shop/templates/components"
+	"github.com/rafa/go-shop/internal/models"
+	"fmt"
+)
+
+templ Cart(summary *models.CartSummary) {
+	@layouts.AppPage("Cart", "cart") {
+		@CartContent(summary)
+	}
+}
+
+templ CartContent(summary *models.CartSummary) {
+	<div class="cart-page">
+		@components.PageHeader("Shopping Cart") {
+			if summary != nil && len(summary.Items) > 0 {
+				<button
+					class="btn btn-ghost btn-danger"
+					hx-delete="/partials/cart/clear"
+					hx-target="#cart-content"
+					hx-swap="innerHTML"
+					hx-confirm="Clear your entire cart?"
+				>
+					Clear Cart
+				</button>
+			}
+		}
+
+		<div id="cart-content" class="cart-content">
+			if summary == nil || len(summary.Items) == 0 {
+				@CartEmpty()
+			} else {
+				@CartItems(summary)
+			}
+		</div>
+	</div>
+}
+
+templ CartEmpty() {
+	@components.EmptyState("Your cart is empty", "🛒") {
+		@components.ButtonLink("Start Shopping", "/promo", "primary")
+	}
+}
+
+templ CartItems(summary *models.CartSummary) {
+	<div class="cart-items">
+		for _, item := range summary.Items {
+			@CartItem(item)
+		}
+	</div>
+
+	@CartSummary(summary)
+}
+
+templ CartItem(item models.CartItem) {
+	<div class="cart-item" id={ "cart-item-" + item.ItemID.String() }>
+		<div class="cart-item-image">
+			if item.ItemImageLink != "" {
+				<img src={ item.ItemImageLink } alt={ item.ItemName } loading="lazy"/>
+			} else {
+				<div class="cart-item-placeholder"></div>
+			}
+		</div>
+		<div class="cart-item-info">
+			<h4 class="cart-item-name">{ item.ItemName }</h4>
+			<span class="cart-item-price">{ fmt.Sprintf("$%.2f", item.ItemPrice) }</span>
+		</div>
+		<div class="cart-item-quantity">
+			<button
+				class="qty-btn"
+				hx-patch={ fmt.Sprintf("/partials/cart/%s?quantity=%d", item.ItemID.String(), item.Quantity-1) }
+				hx-target={ "#cart-item-" + item.ItemID.String() }
+				hx-swap="outerHTML"
+				if item.Quantity <= 1 {
+					disabled
+				}
+			>
+				-
+			</button>
+			<span class="qty-value">{ fmt.Sprint(item.Quantity) }</span>
+			<button
+				class="qty-btn"
+				hx-patch={ fmt.Sprintf("/partials/cart/%s?quantity=%d", item.ItemID.String(), item.Quantity+1) }
+				hx-target={ "#cart-item-" + item.ItemID.String() }
+				hx-swap="outerHTML"
+			>
+				+
+			</button>
+		</div>
+		<div class="cart-item-total">
+			{ fmt.Sprintf("$%.2f", item.ItemPrice * float64(item.Quantity)) }
+		</div>
+		<button
+			class="cart-item-remove"
+			hx-delete={ "/partials/cart/" + item.ItemID.String() }
+			hx-target={ "#cart-item-" + item.ItemID.String() }
+			hx-swap="outerHTML swap:0.3s"
+		>
+			&times;
+		</button>
+	</div>
+}
+
+templ CartSummary(summary *models.CartSummary) {
+	<div class="cart-summary" id="cart-summary">
+		<div class="summary-row">
+			<span>Subtotal ({ fmt.Sprint(summary.Count) } items)</span>
+			<span>{ fmt.Sprintf("$%.2f", summary.Subtotal) }</span>
+		</div>
+		<div class="summary-row">
+			<span>Tax (8.25%)</span>
+			<span>{ fmt.Sprintf("$%.2f", summary.Tax) }</span>
+		</div>
+		<div class="summary-row summary-total">
+			<span>Total</span>
+			<span>{ fmt.Sprintf("$%.2f", summary.Total) }</span>
+		</div>
+		<button class="btn btn-primary btn-lg btn-block">
+			Checkout
+		</button>
+	</div>
+}

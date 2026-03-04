@@ -1,0 +1,115 @@
+package pages
+
+import (
+	"github.com/rafa/go-shop/templates/layouts"
+	"github.com/rafa/go-shop/templates/components"
+)
+
+templ Setup(step int, errorMsg string) {
+	@layouts.Base("Setup") {
+		<div class="setup-page">
+			<div class="setup-card">
+				<div class="setup-steps">
+					@setupStepIndicator(1, "Welcome", step)
+					@setupStepIndicator(2, "Admin Account", step)
+					@setupStepIndicator(3, "Complete", step)
+				</div>
+
+				<div id="setup-content" class="setup-content">
+					switch step {
+						case 1:
+							@SetupWelcome()
+						case 2:
+							@SetupAdminForm(errorMsg)
+						case 3:
+							@SetupComplete()
+					}
+				</div>
+			</div>
+		</div>
+	}
+}
+
+templ setupStepIndicator(num int, label string, current int) {
+	<div class={ "step-indicator", templ.KV("active", num == current), templ.KV("completed", num < current) }>
+		<span class="step-number">
+			if num < current {
+				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" width="16" height="16">
+					<polyline points="20 6 9 17 4 12"></polyline>
+				</svg>
+			} else {
+				{ string(rune('0' + num)) }
+			}
+		</span>
+		<span class="step-label">{ label }</span>
+	</div>
+}
+
+templ SetupWelcome() {
+	<div class="setup-welcome">
+		<h1>Welcome to Shop</h1>
+		<p>Let's get your store set up. This will only take a minute.</p>
+		<div class="setup-features">
+			<div class="feature">
+				<span class="feature-icon">📦</span>
+				<span>Manage inventory</span>
+			</div>
+			<div class="feature">
+				<span class="feature-icon">🏷️</span>
+				<span>Run promotions</span>
+			</div>
+			<div class="feature">
+				<span class="feature-icon">🗺️</span>
+				<span>Create store maps</span>
+			</div>
+			<div class="feature">
+				<span class="feature-icon">📱</span>
+				<span>Mobile shopping app</span>
+			</div>
+		</div>
+		<a href="/setup?step=2" class="btn btn-primary btn-lg">
+			Get Started
+		</a>
+	</div>
+}
+
+templ SetupAdminForm(errorMsg string) {
+	<div class="setup-admin">
+		<h2>Create Admin Account</h2>
+		<p>This will be the main administrator account.</p>
+
+		if errorMsg != "" {
+			@components.Toast(errorMsg, "error")
+		}
+
+		<form action="/setup/admin" method="POST" class="setup-form">
+			@components.Input("username", "Username", "text", true)
+			@components.Input("name", "Display Name", "text", true)
+			@components.Input("email", "Email (optional)", "email", false)
+			@components.Input("password", "Password", "password", true)
+			@components.Input("confirm_password", "Confirm Password", "password", true)
+
+			@components.Button("Create Account", "primary")
+		</form>
+	</div>
+}
+
+templ SetupComplete() {
+	<div class="setup-complete">
+		<div class="success-icon">
+			<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="64" height="64">
+				<circle cx="12" cy="12" r="10"></circle>
+				<polyline points="16 10 11 15 8 12"></polyline>
+			</svg>
+		</div>
+		<h2>Setup Complete!</h2>
+		<p>Your store is ready to go.</p>
+		<div class="complete-actions">
+			@components.ButtonLink("Go to Admin Dashboard", "/admin", "primary")
+			@components.ButtonLink("Open Shop", "/", "secondary")
+		</div>
+		<div class="credential-reminder">
+			<p><strong>Important:</strong> Make sure to save your admin credentials securely.</p>
+		</div>
+	</div>
+}

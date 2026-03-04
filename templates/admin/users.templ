@@ -1,0 +1,90 @@
+package admin
+
+import (
+	"github.com/rafa/go-shop/templates/layouts"
+	"github.com/rafa/go-shop/templates/components"
+	"github.com/rafa/go-shop/internal/models"
+	"time"
+)
+
+templ Users(users []models.User, currentUser *layouts.AdminUser) {
+	@layouts.Admin("Users", "users", currentUser) {
+		@UsersContent(users)
+	}
+}
+
+templ UsersContent(users []models.User) {
+	<div class="users-page">
+		<div class="users-header">
+			<h2>User Management</h2>
+		</div>
+
+		@components.Table() {
+			<thead>
+				<tr>
+					<th>Name</th>
+					<th>Username</th>
+					<th>Email</th>
+					<th>Role</th>
+					<th>Created</th>
+					<th>Actions</th>
+				</tr>
+			</thead>
+			<tbody id="users-tbody">
+				for _, user := range users {
+					@UserRow(user)
+				}
+			</tbody>
+		}
+	</div>
+}
+
+templ UserRow(user models.User) {
+	<tr id={ "user-" + user.ID.String() }>
+		<td>{ user.Name }</td>
+		<td>{ "@" + user.Username }</td>
+		<td>
+			if user.Email != "" {
+				{ user.Email }
+			} else {
+				<span class="text-muted">-</span>
+			}
+		</td>
+		<td>
+			@components.RoleBadge(user.Role)
+		</td>
+		<td>{ formatDate(user.CreatedAt) }</td>
+		<td class="cell-actions">
+			<div class="role-buttons">
+				<button
+					class={ "role-btn", templ.KV("active", user.Role == "user") }
+					hx-patch={ "/admin/users/" + user.ID.String() + "/role?role=user" }
+					hx-target={ "#user-" + user.ID.String() }
+					hx-swap="outerHTML"
+				>
+					User
+				</button>
+				<button
+					class={ "role-btn", templ.KV("active", user.Role == "manager") }
+					hx-patch={ "/admin/users/" + user.ID.String() + "/role?role=manager" }
+					hx-target={ "#user-" + user.ID.String() }
+					hx-swap="outerHTML"
+				>
+					Manager
+				</button>
+				<button
+					class={ "role-btn", templ.KV("active", user.Role == "admin") }
+					hx-patch={ "/admin/users/" + user.ID.String() + "/role?role=admin" }
+					hx-target={ "#user-" + user.ID.String() }
+					hx-swap="outerHTML"
+				>
+					Admin
+				</button>
+			</div>
+		</td>
+	</tr>
+}
+
+func formatDate(t time.Time) string {
+	return t.Format("Jan 2, 2006")
+}

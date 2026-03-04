@@ -1,0 +1,14 @@
+package pages
+
+import "github.com/rafa/go-shop/templates/layouts"
+
+templ Home() {
+	@layouts.App("Home", "scan") {
+		<div class="home-redirect">
+			<p>Redirecting to scanner...</p>
+		</div>
+		<script>
+			window.location.replace('/scan');
+		</script>
+	}
+}

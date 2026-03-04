@@ -1,0 +1,200 @@
+package admin
+
+import (
+	"github.com/rafa/go-shop/templates/layouts"
+	"github.com/rafa/go-shop/templates/components"
+	"github.com/rafa/go-shop/internal/models"
+	"fmt"
+)
+
+type RecipeWithIngredients struct {
+	Recipe      models.Recipe
+	Ingredients []models.Item
+	TotalCost   float64
+}
+
+templ Recipes(recipes []RecipeWithIngredients, items []models.Item, user *layouts.AdminUser) {
+	@layouts.Admin("Recipes", "recipes", user) {
+		@RecipesContent(recipes, items)
+	}
+}
+
+templ RecipesContent(recipes []RecipeWithIngredients, items []models.Item) {
+	<div class="recipes-page">
+		<div class="recipes-header">
+			<h2>Recipes</h2>
+			<button
+				class="btn btn-primary"
+				hx-get="/admin/recipes/new"
+				hx-target="#recipe-panel"
+				hx-swap="innerHTML"
+			>
+				Create Recipe
+			</button>
+		</div>
+
+		<div class="recipes-layout">
+			<div class="recipes-grid" id="recipes-grid">
+				if len(recipes) == 0 {
+					@components.EmptyState("No recipes yet", "📖") {
+						<p>Create your first recipe to get started</p>
+					}
+				} else {
+					for _, r := range recipes {
+						@RecipeCard(r)
+					}
+				}
+			</div>
+
+			<aside id="recipe-panel" class="recipe-panel">
+				<div class="recipe-panel-placeholder">
+					<p>Select a recipe to edit or create a new one</p>
+				</div>
+			</aside>
+		</div>
+	</div>
+}
+
+templ RecipeCard(r RecipeWithIngredients) {
+	<div class="recipe-card" id={ "recipe-" + r.Recipe.ID.String() }>
+		<div class="recipe-image">
+			if r.Recipe.Item != nil && r.Recipe.Item.ImageLink.Valid {
+				<img src={ r.Recipe.Item.ImageLink.String } alt={ r.Recipe.Item.Name } loading="lazy"/>
+			} else {
+				<div class="recipe-placeholder">📖</div>
+			}
+		</div>
+		<div class="recipe-info">
+			if r.Recipe.Item != nil {
+				<h4>{ r.Recipe.Item.Name }</h4>
+			}
+			<p class="recipe-feeds">Feeds { fmt.Sprint(r.Recipe.Feeds) }</p>
+			<p class="recipe-cost">Cost: { fmt.Sprintf("$%.2f", r.TotalCost) }</p>
+			<p class="recipe-ingredients">{ fmt.Sprint(len(r.Ingredients)) } ingredients</p>
+		</div>
+		<div class="recipe-actions">
+			<button
+				class="btn btn-ghost btn-sm"
+				hx-get={ "/admin/recipes/" + r.Recipe.ID.String() }
+				hx-target="#recipe-panel"
+				hx-swap="innerHTML"
+			>
+				Edit
+			</button>
+		</div>
+	</div>
+}
+
+templ RecipeForm(recipe *RecipeWithIngredients, allItems []models.Item) {
+	<div class="recipe-form">
+		<div class="recipe-form-header">
+			if recipe == nil {
+				<h3>New Recipe</h3>
+			} else {
+				<h3>Edit Recipe</h3>
+			}
+			<button class="btn btn-ghost" onclick="document.getElementById('recipe-panel').innerHTML = ''">
+				&times;
+			</button>
+		</div>
+
+		<form
+			if recipe == nil {
+				hx-post="/admin/recipes"
+			} else {
+				hx-put={ "/admin/recipes/" + recipe.Recipe.ID.String() }
+			}
+			hx-target="#recipes-grid"
+			hx-swap="innerHTML"
+		>
+			if recipe != nil && recipe.Recipe.Item != nil {
+				@components.InputWithValue("name", "Recipe Name", "text", recipe.Recipe.Item.Name, true)
+				@components.InputNumber("feeds", "Serves (people)", recipe.Recipe.Feeds, 1, 100, true)
+				@components.InputWithValue("image_link", "Image URL", "url", nullStringItem(recipe.Recipe.Item), false)
+			} else {
+				@components.Input("name", "Recipe Name", "text", true)
+				@components.InputNumber("feeds", "Serves (people)", 4, 1, 100, true)
+				@components.Input("image_link", "Image URL", "url", false)
+			}
+
+			<div class="ingredients-section">
+				<h4>Ingredients</h4>
+				<div class="ingredients-search">
+					<input
+						type="search"
+						placeholder="Search items to add..."
+						hx-get="/admin/recipes/search-items"
+						hx-target="#item-results"
+						hx-trigger="input changed delay:300ms"
+					/>
+				</div>
+				<div id="item-results" class="item-results"></div>
+
+				<div id="selected-ingredients" class="selected-ingredients">
+					if recipe != nil {
+						for _, ing := range recipe.Ingredients {
+							@IngredientChip(ing)
+						}
+					}
+				</div>
+			</div>
+
+			<div class="recipe-form-actions">
+				@components.Button("Save Recipe", "primary")
+			</div>
+		</form>
+	</div>
+}
+
+templ IngredientChip(item models.Item) {
+	<div class="ingredient-chip" id={ "ingredient-" + item.ID.String() }>
+		<input type="hidden" name="ingredients[]" value={ item.ID.String() }/>
+		<span>{ item.Name }</span>
+		<span class="ingredient-price">{ fmt.Sprintf("$%.2f", item.Price) }</span>
+		<button type="button" class="chip-remove" onclick="this.parentElement.remove()">
+			&times;
+		</button>
+	</div>
+}
+
+templ ItemSearchResult(item models.Item, alreadyAdded bool) {
+	<div class={ "item-result", templ.KV("added", alreadyAdded) }>
+		<span>{ item.Name }</span>
+		<span class="item-price">{ fmt.Sprintf("$%.2f", item.Price) }</span>
+		if !alreadyAdded {
+			<button
+				type="button"
+				class="btn btn-ghost btn-sm"
+				onclick={ addIngredient(item.ID.String(), item.Name, item.Price) }
+			>
+				Add
+			</button>
+		} else {
+			<span class="added-label">Added</span>
+		}
+	</div>
+}
+
+script addIngredient(id, name string, price float64) {
+	const container = document.getElementById('selected-ingredients');
+	const existing = document.getElementById('ingredient-' + id);
+	if (existing) return;
+
+	const chip = document.createElement('div');
+	chip.className = 'ingredient-chip';
+	chip.id = 'ingredient-' + id;
+	chip.innerHTML = `
+		<input type="hidden" name="ingredients[]" value="${id}"/>
+		<span>${name}</span>
+		<span class="ingredient-price">$${price.toFixed(2)}</span>
+		<button type="button" class="chip-remove" onclick="this.parentElement.remove()">×</button>
+	`;
+	container.appendChild(chip);
+}
+
+func nullStringItem(item *models.Item) string {
+	if item != nil && item.ImageLink.Valid {
+		return item.ImageLink.String
+	}
+	return ""
+}

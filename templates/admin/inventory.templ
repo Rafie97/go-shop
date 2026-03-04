@@ -1,0 +1,168 @@
+package admin
+
+import (
+	"database/sql"
+	"fmt"
+	"github.com/rafa/go-shop/templates/layouts"
+	"github.com/rafa/go-shop/templates/components"
+	"github.com/rafa/go-shop/internal/models"
+)
+
+templ Inventory(items []models.Item, user *layouts.AdminUser) {
+	@layouts.Admin("Inventory", "inventory", user) {
+		@InventoryContent(items)
+	}
+}
+
+templ InventoryContent(items []models.Item) {
+	<div class="inventory-page">
+		<div class="inventory-header">
+			@components.SearchInput("search", "Search items...", "/admin/inventory/search", "#inventory-tbody")
+			<button
+				class="btn btn-primary"
+				hx-get="/admin/inventory/new"
+				hx-target="#edit-panel"
+				hx-swap="innerHTML"
+			>
+				Add Item
+			</button>
+		</div>
+
+		<div class="inventory-layout">
+			<div class="inventory-table-container">
+				@components.Table() {
+					<thead>
+						<tr>
+							<th>Image</th>
+							<th>Name</th>
+							<th>Barcode</th>
+							<th>Category</th>
+							<th>Price</th>
+							<th>Stock</th>
+							<th>Promo</th>
+							<th>Actions</th>
+						</tr>
+					</thead>
+					<tbody id="inventory-tbody">
+						for _, item := range items {
+							@InventoryRow(item)
+						}
+					</tbody>
+				}
+			</div>
+
+			<aside id="edit-panel" class="edit-panel">
+				<div class="edit-panel-placeholder">
+					<p>Select an item to edit or add a new one</p>
+				</div>
+			</aside>
+		</div>
+	</div>
+}
+
+templ InventoryRow(item models.Item) {
+	<tr id={ "row-" + item.ID.String() } class={ templ.KV("low-stock", item.Stock < 10) }>
+		<td class="cell-image">
+			if item.ImageLink.Valid && item.ImageLink.String != "" {
+				<img src={ item.ImageLink.String } alt={ item.Name } class="item-thumb"/>
+			} else {
+				<div class="item-thumb-placeholder"></div>
+			}
+		</td>
+		<td>{ item.Name }</td>
+		<td>
+			if item.Barcode.Valid {
+				{ item.Barcode.String }
+			} else {
+				<span class="text-muted">-</span>
+			}
+		</td>
+		<td>
+			if item.Category.Valid {
+				{ item.Category.String }
+			} else {
+				<span class="text-muted">-</span>
+			}
+		</td>
+		<td>{ fmt.Sprintf("$%.2f", item.Price) }</td>
+		<td class={ templ.KV("text-warning", item.Stock < 10) }>{ fmt.Sprint(item.Stock) }</td>
+		<td>
+			if item.Promo {
+				@components.Badge("ON SALE", "promo")
+			}
+		</td>
+		<td class="cell-actions">
+			<button
+				class="btn btn-ghost btn-sm"
+				hx-get={ "/admin/inventory/" + item.ID.String() }
+				hx-target="#edit-panel"
+				hx-swap="innerHTML"
+			>
+				Edit
+			</button>
+			<button
+				class="btn btn-ghost btn-sm btn-danger"
+				hx-delete={ "/admin/inventory/" + item.ID.String() }
+				hx-target={ "#row-" + item.ID.String() }
+				hx-swap="outerHTML swap:0.3s"
+				hx-confirm="Delete this item?"
+			>
+				Delete
+			</button>
+		</td>
+	</tr>
+}
+
+templ InventoryEditForm(item *models.Item) {
+	<div class="edit-form">
+		<div class="edit-form-header">
+			if item == nil {
+				<h3>Add New Item</h3>
+			} else {
+				<h3>Edit Item</h3>
+			}
+			<button class="btn btn-ghost" onclick="document.getElementById('edit-panel').innerHTML = ''">
+				&times;
+			</button>
+		</div>
+
+		<form
+			if item == nil {
+				hx-post="/admin/inventory"
+			} else {
+				hx-put={ "/admin/inventory/" + item.ID.String() }
+			}
+			hx-target="#inventory-tbody"
+			hx-swap="innerHTML"
+		>
+			if item != nil {
+				@components.InputWithValue("name", "Name", "text", item.Name, true)
+				@components.InputWithValue("barcode", "Barcode", "text", nullString(item.Barcode), false)
+				@components.InputWithValue("category", "Category", "text", nullString(item.Category), false)
+				@components.InputWithValue("image_link", "Image URL", "url", nullString(item.ImageLink), false)
+				@components.InputPrice("price", "Price", item.Price, true)
+				@components.InputNumber("stock", "Stock", item.Stock, 0, 99999, true)
+				@components.Checkbox("promo", "On Sale", item.Promo)
+			} else {
+				@components.Input("name", "Name", "text", true)
+				@components.Input("barcode", "Barcode", "text", false)
+				@components.Input("category", "Category", "text", false)
+				@components.Input("image_link", "Image URL", "url", false)
+				@components.InputPrice("price", "Price", 0, true)
+				@components.InputNumber("stock", "Stock", 0, 0, 99999, true)
+				@components.Checkbox("promo", "On Sale", false)
+			}
+
+			<div class="edit-form-actions">
+				@components.Button("Save", "primary")
+			</div>
+		</form>
+	</div>
+}
+
+func nullString(ns sql.NullString) string {
+	if ns.Valid {
+		return ns.String
+	}
+	return ""
+}

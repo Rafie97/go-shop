@@ -1,0 +1,78 @@
+package admin
+
+import (
+	"github.com/rafa/go-shop/templates/layouts"
+	"github.com/rafa/go-shop/templates/components"
+	"github.com/rafa/go-shop/internal/models"
+)
+
+templ Dashboard(stats *models.DashboardStats, user *layouts.AdminUser) {
+	@layouts.Admin("Dashboard", "dashboard", user) {
+		@DashboardContent(stats)
+	}
+}
+
+templ DashboardContent(stats *models.DashboardStats) {
+	<div class="dashboard">
+		<div class="stats-grid">
+			@components.StatCard("Total Items", stats.TotalItems, "/admin/inventory", "primary")
+			@components.StatCard("On Sale", stats.PromoItems, "/admin/promos", "success")
+			@components.StatCard("Low Stock", stats.LowStockItems, "/admin/inventory?filter=low_stock", "warning")
+			@components.StatCard("Users", stats.TotalUsers, "/admin/users", "info")
+		</div>
+
+		<section class="quick-actions">
+			<h2>Quick Actions</h2>
+			<div class="action-grid">
+				@quickAction("Add Item", "/admin/inventory?action=new") {
+					@iconPlus()
+				}
+				@quickAction("Manage Promos", "/admin/promos") {
+					@iconTag()
+				}
+				@quickAction("Edit Map", "/admin/map") {
+					@iconMap()
+				}
+				@quickAction("Create Recipe", "/admin/recipes?action=new") {
+					@iconBook()
+				}
+			</div>
+		</section>
+	</div>
+}
+
+templ quickAction(label, href string) {
+	<a href={ templ.SafeURL(href) } class="quick-action-card">
+		{ children... }
+		<span>{ label }</span>
+	</a>
+}
+
+templ iconPlus() {
+	<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="32" height="32">
+		<line x1="12" y1="5" x2="12" y2="19"></line>
+		<line x1="5" y1="12" x2="19" y2="12"></line>
+	</svg>
+}
+
+templ iconTag() {
+	<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="32" height="32">
+		<path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path>
+		<line x1="7" y1="7" x2="7.01" y2="7"></line>
+	</svg>
+}
+
+templ iconMap() {
+	<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="32" height="32">
+		<polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"></polygon>
+		<line x1="8" y1="2" x2="8" y2="18"></line>
+		<line x1="16" y1="6" x2="16" y2="22"></line>
+	</svg>
+}
+
+templ iconBook() {
+	<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="32" height="32">
+		<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+		<path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+	</svg>
+}

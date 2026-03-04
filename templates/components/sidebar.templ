@@ -1,0 +1,107 @@
+package components
+
+templ Sidebar(active string, userName string, userRole string) {
+	<aside class="sidebar">
+		<div class="sidebar-header">
+			<h2 class="sidebar-logo">Shop Admin</h2>
+		</div>
+		<nav class="sidebar-nav">
+			@sidebarLink("dashboard", "Dashboard", active) {
+				@iconDashboard()
+			}
+			@sidebarLink("inventory", "Inventory", active) {
+				@iconPackage()
+			}
+			@sidebarLink("promos", "Promos", active) {
+				@iconTag()
+			}
+			@sidebarLink("map", "Store Map", active) {
+				@iconMap()
+			}
+			@sidebarLink("recipes", "Recipes", active) {
+				@iconBook()
+			}
+			@sidebarLink("users", "Users", active) {
+				@iconUsers()
+			}
+			@sidebarLink("preview", "Preview", active) {
+				@iconMonitor()
+			}
+		</nav>
+		<div class="sidebar-footer">
+			<a href="/connect" target="_blank" class="sidebar-link">
+				@iconQr()
+				<span>QR Display</span>
+			</a>
+		</div>
+	</aside>
+}
+
+templ sidebarLink(id, label, active string) {
+	<a
+		href={ templ.SafeURL("/admin/" + id) }
+		class={ "sidebar-link", templ.KV("active", id == active) }
+		if id != "dashboard" {
+			hx-get={ "/admin/" + id }
+			hx-target="#admin-content"
+			hx-push-url="true"
+			hx-swap="innerHTML"
+		}
+	>
+		{ children... }
+		<span>{ label }</span>
+	</a>
+}
+
+templ iconDashboard() {
+	<svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+		<rect x="3" y="3" width="7" height="9"></rect>
+		<rect x="14" y="3" width="7" height="5"></rect>
+		<rect x="14" y="12" width="7" height="9"></rect>
+		<rect x="3" y="16" width="7" height="5"></rect>
+	</svg>
+}
+
+templ iconPackage() {
+	<svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+		<path d="M16.5 9.4l-9-5.19M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
+		<polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
+		<line x1="12" y1="22.08" x2="12" y2="12"></line>
+	</svg>
+}
+
+templ iconBook() {
+	<svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+		<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+		<path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+	</svg>
+}
+
+templ iconUsers() {
+	<svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+		<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+		<circle cx="9" cy="7" r="4"></circle>
+		<path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+		<path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+	</svg>
+}
+
+templ iconMonitor() {
+	<svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+		<rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect>
+		<line x1="8" y1="21" x2="16" y2="21"></line>
+		<line x1="12" y1="17" x2="12" y2="21"></line>
+	</svg>
+}
+
+templ iconQr() {
+	<svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+		<rect x="3" y="3" width="7" height="7"></rect>
+		<rect x="14" y="3" width="7" height="7"></rect>
+		<rect x="3" y="14" width="7" height="7"></rect>
+		<rect x="14" y="14" width="3" height="3"></rect>
+		<rect x="18" y="14" width="3" height="3"></rect>
+		<rect x="14" y="18" width="3" height="3"></rect>
+		<rect x="18" y="18" width="3" height="3"></rect>
+	</svg>
+}

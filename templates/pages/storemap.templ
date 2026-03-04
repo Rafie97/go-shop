@@ -1,0 +1,123 @@
+package pages
+
+import (
+	"github.com/rafa/go-shop/templates/layouts"
+	"github.com/rafa/go-shop/templates/components"
+	"github.com/rafa/go-shop/internal/models"
+	"fmt"
+)
+
+templ StoreMap(data *models.MapData) {
+	@layouts.AppPage("Store Map", "map") {
+		@StoreMapContent(data)
+	}
+}
+
+templ StoreMapContent(data *models.MapData) {
+	<div class="map-page">
+		@components.PageHeader("Store Map")
+
+		<div class="map-container">
+			if data == nil || data.StoreMap == nil {
+				@components.EmptyState("Store map not configured yet", "🗺️")
+			} else {
+				@MapGrid(data)
+			}
+		</div>
+
+		<div id="map-legend" class="map-legend">
+			@MapLegendDefault()
+		</div>
+	</div>
+}
+
+templ MapGrid(data *models.MapData) {
+	<div
+		class="map-grid"
+		data-cols={ fmt.Sprint(data.StoreMap.MapWidth) }
+		data-rows={ fmt.Sprint(data.StoreMap.MapHeight) }
+		id="map-grid"
+	>
+		for y := 0; y < data.StoreMap.MapHeight; y++ {
+			for x := 0; x < data.StoreMap.MapWidth; x++ {
+				@MapCell(x, y, getCellType(x, y, data.Aisles, data.Walls), data.StoreMap.ID.String())
+			}
+		}
+	</div>
+}
+
+templ MapCell(x, y int, cellType, mapID string) {
+	<div
+		class={ "map-cell", cellType }
+		data-x={ fmt.Sprint(x) }
+		data-y={ fmt.Sprint(y) }
+		if cellType == "aisle" {
+			hx-get={ fmt.Sprintf("/partials/map-legend?x=%d&y=%d&map_id=%s", x, y, mapID) }
+			hx-target="#map-legend"
+			hx-swap="innerHTML"
+		}
+	>
+		if cellType == "aisle" {
+			<span class="cell-marker">A</span>
+		} else if cellType == "wall" {
+			<span class="cell-marker">W</span>
+		}
+	</div>
+}
+
+templ MapLegendDefault() {
+	<div class="legend-default">
+		<h4>Legend</h4>
+		<div class="legend-items">
+			<div class="legend-item">
+				<span class="legend-color aisle"></span>
+				<span>Aisle (tap to see products)</span>
+			</div>
+			<div class="legend-item">
+				<span class="legend-color wall"></span>
+				<span>Wall / Obstacle</span>
+			</div>
+			<div class="legend-item">
+				<span class="legend-color floor"></span>
+				<span>Floor / Walkway</span>
+			</div>
+		</div>
+	</div>
+}
+
+templ MapLegendAisle(x, y int, items []models.Item) {
+	<div class="legend-aisle">
+		<div class="legend-header">
+			<h4>Aisle ({ fmt.Sprint(x) }, { fmt.Sprint(y) })</h4>
+			<button class="btn btn-ghost btn-sm" hx-get="/partials/map-legend-default" hx-target="#map-legend">
+				&times;
+			</button>
+		</div>
+		if len(items) == 0 {
+			<p class="legend-empty">No products in this aisle</p>
+		} else {
+			<ul class="legend-products">
+				for _, item := range items {
+					<li class="legend-product">
+						<span class="product-name">{ item.Name }</span>
+						<span class="product-price">{ fmt.Sprintf("$%.2f", item.Price) }</span>
+					</li>
+				}
+			</ul>
+		}
+	</div>
+}
+
+func getCellType(x, y int, aisles []models.Aisle, walls []models.Wall) string {
+	for _, a := range aisles {
+		if a.CoordinateX == x && a.CoordinateY == y {
+			return "aisle"
+		}
+	}
+	for _, w := range walls {
+		if w.CoordinateX == x && w.CoordinateY == y {
+			return "wall"
+		}
+	}
+	return "floor"
+}

@@ -1,0 +1,198 @@
+package admin
+
+import (
+	"github.com/rafa/go-shop/templates/layouts"
+	"github.com/rafa/go-shop/internal/models"
+	"fmt"
+)
+
+templ MapEditor(data *models.MapData, user *layouts.AdminUser) {
+	@layouts.Admin("Store Map", "map", user) {
+		@MapEditorContent(data)
+	}
+}
+
+templ MapEditorContent(data *models.MapData) {
+	<div class="map-editor-page">
+		<div class="map-editor-toolbar">
+			<div class="tool-group">
+				<button class="tool-btn active" data-tool="select" onclick="setTool('select')">
+					@iconCursor()
+					<span>Select</span>
+				</button>
+				<button class="tool-btn" data-tool="aisle" onclick="setTool('aisle')">
+					@iconAisle()
+					<span>Aisle</span>
+				</button>
+				<button class="tool-btn" data-tool="wall" onclick="setTool('wall')">
+					@iconWall()
+					<span>Wall</span>
+				</button>
+				<button class="tool-btn" data-tool="erase" onclick="setTool('erase')">
+					@iconEraser()
+					<span>Erase</span>
+				</button>
+			</div>
+
+			<div class="size-controls">
+				<label>
+					Width:
+					<input type="number" id="map-width" value={ getMapWidth(data) } min="5" max="50"/>
+				</label>
+				<label>
+					Height:
+					<input type="number" id="map-height" value={ getMapHeight(data) } min="5" max="50"/>
+				</label>
+				<button class="btn btn-secondary" onclick="resizeGrid()">Resize</button>
+			</div>
+
+			<button
+				class="btn btn-primary"
+				hx-put="/admin/map"
+				hx-include="#map-data"
+				hx-target="#save-status"
+				hx-swap="innerHTML"
+			>
+				Save Map
+			</button>
+			<span id="save-status"></span>
+		</div>
+
+		<div class="map-editor-container">
+			<div
+				class="map-editor-grid"
+				id="map-editor-grid"
+				data-cols={ getMapWidth(data) }
+				data-rows={ getMapHeight(data) }
+			>
+				@MapEditorCells(data)
+			</div>
+		</div>
+
+		<div class="map-editor-legend">
+			<h4>Legend</h4>
+			<div class="legend-items">
+				<div class="legend-item">
+					<span class="legend-color aisle"></span>
+					<span>Aisle</span>
+				</div>
+				<div class="legend-item">
+					<span class="legend-color wall"></span>
+					<span>Wall</span>
+				</div>
+				<div class="legend-item">
+					<span class="legend-color floor"></span>
+					<span>Floor</span>
+				</div>
+			</div>
+			<div class="map-stats">
+				<p>Aisles: <span id="aisle-count">{ fmt.Sprint(len(data.Aisles)) }</span></p>
+				<p>Walls: <span id="wall-count">{ fmt.Sprint(len(data.Walls)) }</span></p>
+			</div>
+		</div>
+
+		<input type="hidden" id="map-data" name="map_data" value=""/>
+
+		<script src="/static/js/map-editor.js"></script>
+	</div>
+}
+
+templ MapEditorCells(data *models.MapData) {
+	for y := 0; y < getMapHeightInt(data); y++ {
+		for x := 0; x < getMapWidthInt(data); x++ {
+			@MapEditorCell(x, y, getCellTypeEditor(x, y, data))
+		}
+	}
+}
+
+templ MapEditorCell(x, y int, cellType string) {
+	<div
+		class={ "editor-cell", cellType }
+		data-x={ fmt.Sprint(x) }
+		data-y={ fmt.Sprint(y) }
+		data-type={ cellType }
+		onclick="handleCellClick(this)"
+	>
+		if cellType == "aisle" {
+			<span>A</span>
+		} else if cellType == "wall" {
+			<span>W</span>
+		}
+	</div>
+}
+
+templ iconCursor() {
+	<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20">
+		<path d="M3 3l7.07 16.97 2.51-7.39 7.39-2.51L3 3z"></path>
+	</svg>
+}
+
+templ iconAisle() {
+	<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20">
+		<rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+		<line x1="9" y1="3" x2="9" y2="21"></line>
+		<line x1="15" y1="3" x2="15" y2="21"></line>
+	</svg>
+}
+
+templ iconWall() {
+	<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20">
+		<rect x="3" y="3" width="18" height="18"></rect>
+		<line x1="3" y1="9" x2="21" y2="9"></line>
+		<line x1="3" y1="15" x2="21" y2="15"></line>
+		<line x1="9" y1="3" x2="9" y2="21"></line>
+		<line x1="15" y1="3" x2="15" y2="21"></line>
+	</svg>
+}
+
+templ iconEraser() {
+	<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20">
+		<path d="M20 20H7L3 16c-.6-.6-.6-1.5 0-2.1l10-10c.6-.6 1.5-.6 2.1 0l6 6c.6.6.6 1.5 0 2.1L13 20"></path>
+		<path d="M18 12L9 3"></path>
+	</svg>
+}
+
+func getMapWidth(data *models.MapData) string {
+	if data != nil && data.StoreMap != nil {
+		return fmt.Sprint(data.StoreMap.MapWidth)
+	}
+	return "10"
+}
+
+func getMapHeight(data *models.MapData) string {
+	if data != nil && data.StoreMap != nil {
+		return fmt.Sprint(data.StoreMap.MapHeight)
+	}
+	return "10"
+}
+
+func getMapWidthInt(data *models.MapData) int {
+	if data != nil && data.StoreMap != nil {
+		return data.StoreMap.MapWidth
+	}
+	return 10
+}
+
+func getMapHeightInt(data *models.MapData) int {
+	if data != nil && data.StoreMap != nil {
+		return data.StoreMap.MapHeight
+	}
+	return 10
+}
+
+func getCellTypeEditor(x, y int, data *models.MapData) string {
+	if data == nil {
+		return "floor"
+	}
+	for _, a := range data.Aisles {
+		if a.CoordinateX == x && a.CoordinateY == y {
+			return "aisle"
+		}
+	}
+	for _, w := range data.Walls {
+		if w.CoordinateX == x && w.CoordinateY == y {
+			return "wall"
+		}
+	}
+	return "floor"
+}

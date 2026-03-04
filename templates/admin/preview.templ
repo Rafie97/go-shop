@@ -1,0 +1,98 @@
+package admin
+
+import (
+	"github.com/rafa/go-shop/templates/layouts"
+	"github.com/rafa/go-shop/internal/models"
+	"fmt"
+)
+
+templ Preview(devices []models.Device, user *layouts.AdminUser) {
+	@layouts.Admin("Device Preview", "preview", user) {
+		@PreviewContent(devices)
+	}
+}
+
+templ PreviewContent(devices []models.Device) {
+	<div class="preview-page">
+		<div class="preview-controls">
+			<div class="device-selector">
+				for i, d := range devices {
+					<button
+						class={ "device-btn", templ.KV("active", i == 0) }
+						data-device={ d.ID }
+						onclick={ selectDevice(d.ID, d.Width, d.Height, d.HasNotch, d.HasHomeBar) }
+					>
+						{ d.Name }
+					</button>
+				}
+			</div>
+
+			<div class="orientation-controls">
+				<button class="btn btn-ghost active" id="btn-portrait" onclick="setOrientation('portrait')">
+					Portrait
+				</button>
+				<button class="btn btn-ghost" id="btn-landscape" onclick="setOrientation('landscape')">
+					Landscape
+				</button>
+			</div>
+
+			<div class="zoom-control">
+				<label>
+					Zoom:
+					<input
+						type="range"
+						id="zoom-slider"
+						min="30"
+						max="100"
+						value="70"
+						oninput="setZoom(this.value)"
+					/>
+					<span id="zoom-value">70%</span>
+				</label>
+			</div>
+		</div>
+
+		<div class="preview-container">
+			<div id="device-frame" class="device-frame" data-width={ fmt.Sprint(devices[0].Width) } data-height={ fmt.Sprint(devices[0].Height) }>
+				<div class="device-notch" id="device-notch"></div>
+				<iframe id="preview-iframe" src="/" class="device-screen"></iframe>
+				<div class="device-home-bar" id="device-home-bar"></div>
+			</div>
+		</div>
+	</div>
+
+	<script src="/static/js/preview.js"></script>
+}
+
+script selectDevice(id string, width, height int, hasNotch, hasHomeBar bool) {
+	const frame = document.getElementById('device-frame');
+	const notch = document.getElementById('device-notch');
+	const homeBar = document.getElementById('device-home-bar');
+
+	// Update active button
+	document.querySelectorAll('.device-btn').forEach(btn => {
+		btn.classList.toggle('active', btn.dataset.device === id);
+	});
+
+	// Store dimensions
+	frame.dataset.width = width;
+	frame.dataset.height = height;
+
+	// Apply dimensions (respecting orientation)
+	const isLandscape = frame.classList.contains('landscape');
+	if (isLandscape) {
+		frame.style.width = height + 'px';
+		frame.style.height = width + 'px';
+	} else {
+		frame.style.width = width + 'px';
+		frame.style.height = height + 'px';
+	}
+
+	// Toggle notch/home bar
+	notch.style.display = hasNotch ? 'block' : 'none';
+	homeBar.style.display = hasHomeBar ? 'block' : 'none';
+}
+
+func getInitialStyle(d models.Device) string {
+	return fmt.Sprintf("width: %dpx; height: %dpx;", d.Width, d.Height)
+}

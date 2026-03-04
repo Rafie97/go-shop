@@ -1,0 +1,117 @@
+package pages
+
+import (
+	"github.com/rafa/go-shop/templates/layouts"
+	"github.com/rafa/go-shop/templates/components"
+	"github.com/rafa/go-shop/internal/auth"
+)
+
+templ Account(session *auth.SessionData) {
+	@layouts.AppPage("Account", "account") {
+		@AccountContent(session)
+	}
+}
+
+templ AccountContent(session *auth.SessionData) {
+	<div class="account-page">
+		@components.PageHeader("Account")
+
+		if session == nil {
+			@AccountGuest()
+		} else {
+			@AccountUser(session)
+		}
+	</div>
+}
+
+templ AccountGuest() {
+	<div class="account-guest">
+		@components.Card() {
+			@components.CardBody() {
+				<h3>Welcome to Shop</h3>
+				<p>Sign in to access your account features:</p>
+				<ul class="feature-list">
+					<li>View order history</li>
+					<li>Save wishlists</li>
+					<li>Track receipts</li>
+					<li>Faster checkout</li>
+				</ul>
+			}
+			@components.CardFooter() {
+				@components.ButtonLink("Sign In", "/login", "primary")
+				@components.ButtonLink("Create Account", "/register", "secondary")
+			}
+		}
+	</div>
+}
+
+templ AccountUser(session *auth.SessionData) {
+	<div class="account-user">
+		@components.Card() {
+			@components.CardHeader("Profile")
+			@components.CardBody() {
+				<div class="profile-info">
+					<div class="profile-avatar">
+						<span>{ string(session.Name[0]) }</span>
+					</div>
+					<div class="profile-details">
+						<h3>{ session.Name }</h3>
+						<p>{ "@" + session.Username }</p>
+						if session.Email != "" {
+							<p>{ session.Email }</p>
+						}
+					</div>
+				</div>
+			}
+		}
+
+		<nav class="account-nav">
+			@accountNavLink("Wishlists", "/account/wishlists") {
+				@iconHeart()
+			}
+			@accountNavLink("Receipts", "/account/receipts") {
+				@iconReceipt()
+			}
+			@accountNavLink("Settings", "/account/settings") {
+				@iconSettings()
+			}
+		</nav>
+
+		<form action="/logout" method="POST" class="logout-section">
+			<button type="submit" class="btn btn-ghost btn-danger btn-block">
+				Sign Out
+			</button>
+		</form>
+	</div>
+}
+
+templ accountNavLink(label, href string) {
+	<a href={ templ.SafeURL(href) } class="account-nav-link">
+		{ children... }
+		<span>{ label }</span>
+		<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20">
+			<polyline points="9 18 15 12 9 6"></polyline>
+		</svg>
+	</a>
+}
+
+templ iconHeart() {
+	<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="24" height="24">
+		<path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>
+	</svg>
+}
+
+templ iconReceipt() {
+	<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="24" height="24">
+		<path d="M4 2v20l4-2 4 2 4-2 4 2V2l-4 2-4-2-4 2-4-2z"></path>
+		<path d="M8 10h8"></path>
+		<path d="M8 14h4"></path>
+	</svg>
+}
+
+templ iconSettings() {
+	<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="24" height="24">
+		<circle cx="12" cy="12" r="3"></circle>
+		<path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+	</svg>
+}

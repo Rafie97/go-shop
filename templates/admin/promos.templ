@@ -1,0 +1,84 @@
+package admin
+
+import (
+	"github.com/rafa/go-shop/templates/layouts"
+	"github.com/rafa/go-shop/templates/components"
+	"github.com/rafa/go-shop/internal/models"
+	"fmt"
+)
+
+templ Promos(items []models.Item, filter string, user *layouts.AdminUser) {
+	@layouts.Admin("Promos", "promos", user) {
+		@PromosContent(items, filter)
+	}
+}
+
+templ PromosContent(items []models.Item, filter string) {
+	<div class="promos-page">
+		<div class="promos-header">
+			<div class="filter-tabs">
+				<a
+					href="/admin/promos"
+					class={ "filter-tab", templ.KV("active", filter == "" || filter == "all") }
+					hx-get="/admin/promos?filter=all"
+					hx-target="#admin-content"
+					hx-push-url="true"
+				>
+					All
+				</a>
+				<a
+					href="/admin/promos?filter=on_sale"
+					class={ "filter-tab", templ.KV("active", filter == "on_sale") }
+					hx-get="/admin/promos?filter=on_sale"
+					hx-target="#admin-content"
+					hx-push-url="true"
+				>
+					On Sale
+				</a>
+				<a
+					href="/admin/promos?filter=regular"
+					class={ "filter-tab", templ.KV("active", filter == "regular") }
+					hx-get="/admin/promos?filter=regular"
+					hx-target="#admin-content"
+					hx-push-url="true"
+				>
+					Regular
+				</a>
+			</div>
+		</div>
+
+		<div class="promos-grid" id="promos-grid">
+			for _, item := range items {
+				@PromoToggleCard(item)
+			}
+		</div>
+	</div>
+}
+
+templ PromoToggleCard(item models.Item) {
+	<div class={ "promo-toggle-card", templ.KV("is-promo", item.Promo) } id={ "promo-card-" + item.ID.String() }>
+		<div class="promo-card-image">
+			if item.ImageLink.Valid && item.ImageLink.String != "" {
+				<img src={ item.ImageLink.String } alt={ item.Name } loading="lazy"/>
+			} else {
+				<div class="promo-card-placeholder"></div>
+			}
+			if item.Promo {
+				@components.Badge("ON SALE", "promo")
+			}
+		</div>
+		<div class="promo-card-info">
+			<h4>{ item.Name }</h4>
+			<span class="promo-card-price">{ fmt.Sprintf("$%.2f", item.Price) }</span>
+		</div>
+		<div class="promo-card-toggle">
+			@components.Toggle(
+				"promo",
+				"On Sale",
+				item.Promo,
+				"/admin/promos/"+item.ID.String(),
+				"#promo-card-"+item.ID.String(),
+			)
+		</div>
+	</div>
+}

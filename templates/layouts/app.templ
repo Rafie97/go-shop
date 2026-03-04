@@ -1,0 +1,22 @@
+package layouts
+
+import "github.com/rafa/go-shop/templates/components"
+
+templ App(title string, activeTab string) {
+	@Base(title) {
+		<div class="app-container">
+			<main id="main-content" class="main-content">
+				{ children... }
+			</main>
+			@components.TabBar(activeTab)
+		</div>
+	}
+}
+
+templ AppPage(title string, activeTab string) {
+	@App(title, activeTab) {
+		<div class="page">
+			{ children... }
+		</div>
+	}
+}

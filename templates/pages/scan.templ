@@ -1,0 +1,81 @@
+package pages
+
+import "github.com/rafa/go-shop/templates/layouts"
+
+templ Scan() {
+	@layouts.AppPage("Scan", "scan") {
+		<div class="scan-page">
+			<div class="scanner-container" id="scanner-container">
+				<video id="scanner-video" autoplay playsinline muted></video>
+				<div class="scanner-overlay">
+					<div class="scanner-frame"></div>
+				</div>
+				<div class="scanner-controls">
+					<button id="scanner-toggle" class="btn btn-ghost" onclick="toggleScanner()">
+						Pause
+					</button>
+				</div>
+			</div>
+
+			<div id="scan-result" class="scan-result">
+				@ScanHint()
+			</div>
+		</div>
+
+		<script src="/static/js/scanner.js"></script>
+	}
+}
+
+templ ScanContent() {
+	<div class="scan-page">
+		<div class="scanner-container" id="scanner-container">
+			<video id="scanner-video" autoplay playsinline muted></video>
+			<div class="scanner-overlay">
+				<div class="scanner-frame"></div>
+			</div>
+			<div class="scanner-controls">
+				<button id="scanner-toggle" class="btn btn-ghost" onclick="toggleScanner()">
+					Pause
+				</button>
+			</div>
+		</div>
+
+		<div id="scan-result" class="scan-result">
+			@ScanHint()
+		</div>
+	</div>
+
+	<script>
+		// Reinitialize scanner when navigating via HTMX
+		if (typeof initScanner === 'function') {
+			initScanner();
+		}
+	</script>
+}
+
+templ ScanHint() {
+	<div class="scan-hint">
+		<svg class="scan-hint-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+			<path d="M3 7V5a2 2 0 0 1 2-2h2"></path>
+			<path d="M17 3h2a2 2 0 0 1 2 2v2"></path>
+			<path d="M21 17v2a2 2 0 0 1-2 2h-2"></path>
+			<path d="M7 21H5a2 2 0 0 1-2-2v-2"></path>
+		</svg>
+		<p>Point camera at barcode to scan</p>
+	</div>
+}
+
+templ ScanPermissionDenied() {
+	<div class="scan-error">
+		<svg class="scan-error-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+			<circle cx="12" cy="12" r="10"></circle>
+			<line x1="15" y1="9" x2="9" y2="15"></line>
+			<line x1="9" y1="9" x2="15" y2="15"></line>
+		</svg>
+		<h3>Camera Access Required</h3>
+		<p>Please enable camera access to scan barcodes.</p>
+		<button class="btn btn-primary" onclick="requestCameraPermission()">
+			Enable Camera
+		</button>
+	</div>
+}
