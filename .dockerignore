@@ -1,0 +1,9 @@
+bin/
+tmp/
+.git/
+*.md
+flake.nix
+flake.lock
+nix/
+result
+*_templ.go

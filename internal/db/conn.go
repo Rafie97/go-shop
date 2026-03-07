@@ -115,15 +115,3 @@ func runMigrationStatements(pool *pgxpool.Pool) error {
 
 	return nil
 }
-
-type Queries struct {
-	pool *pgxpool.Pool
-}
-
-func New(pool *pgxpool.Pool) *Queries {
-	return &Queries{pool: pool}
-}
-
-func (q *Queries) Pool() *pgxpool.Pool {
-	return q.pool
-}

@@ -1,0 +1,39 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: goshop
+      POSTGRES_USER: goshop
+      POSTGRES_PASSWORD: goshop
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U goshop -d goshop"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile.nix
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      LISTEN_ADDR: ":8080"
+      DATABASE_URL: "postgres://goshop:goshop@db:5432/goshop?sslmode=disable"
+      ENV: "development"
+      SESSION_SECRET: "docker-dev-secret-change-in-prod"
+      STATIC_DIR: "/app/share/go-shop/static"
+      DATA_DIR: "/var/lib/go-shop"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
