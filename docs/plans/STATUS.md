@@ -1,7 +1,7 @@
 # Plan status
 
 - 00 — done
-- 01 — todo
+- 01 — done
 - 02 — todo
 - 03 — todo
 - 04 — todo
@@ -30,4 +30,23 @@ Verified in the terminal:
 - Created a dev admin via `/setup/admin`, logged in, and `/admin/recipes` returned 200 with no load error.
 
 Manual checks outstanding: none.
+
+## Plan 01 — Scan result escaping (done)
+
+Files changed:
+- templates/pages/scanresult.templ — new `ScanResultItem` and `ScanNotFound` templ components (auto-escaping).
+- internal/handlers/partials/partials.go — `ScanResult` now renders the components; removed the `fmt` import.
+- docs/plans/STATUS.md — this file.
+
+Deviations:
+- `components.Badge` already exists in `templates/components/cards.templ` and renders exactly `<span class="badge badge-promo">ON SALE</span>`, so it was used as the plan's first choice.
+- The hand-built HTML search found only `admin.go` writing the plain-text string "Map saved successfully"; it is not HTML with variables, so it was left unchanged.
+
+Verified in the terminal:
+- `GET /partials/scan-result?barcode=%3Cb%3Ex%3C%2Fb%3E` returns `&lt;b&gt;x&lt;/b&gt;` literally, not `<b>x</b>`.
+- Created item `<i>Test</i>` with barcode `12345`; the scan-result partial shows `&lt;i&gt;Test&lt;/i&gt;` literally and includes the Add to Cart button.
+- `/scan` returns 200.
+
+Manual checks outstanding:
+- Scanning a real barcode on `/scan` (camera flow in a browser) still shows the item and the Add to Cart button.
 

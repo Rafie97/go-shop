@@ -1,7 +1,6 @@
 package partials
 
 import (
-	"fmt"
 	"net/http"
 	"strconv"
 
@@ -36,55 +35,11 @@ func (h *Handler) ScanResult(w http.ResponseWriter, r *http.Request) {
 
 	item, err := h.Services.Items.GetByBarcode(r.Context(), barcode)
 	if err != nil {
-		w.Header().Set("Content-Type", "text/html")
-		w.Write([]byte(`<div class="scan-not-found">
-			<p>Item not found</p>
-			<p class="barcode">` + barcode + `</p>
-		</div>`))
+		pages.ScanNotFound(barcode).Render(r.Context(), w)
 		return
 	}
 
-	// Render item card with add to cart button
-	w.Header().Set("Content-Type", "text/html")
-	imageHTML := ""
-	if item.ImageLink.Valid && item.ImageLink.String != "" {
-		imageHTML = `<img src="` + item.ImageLink.String + `" alt="` + item.Name + `"/>`
-	} else {
-		imageHTML = `<div class="item-placeholder"></div>`
-	}
-
-	promoHTML := ""
-	if item.Promo {
-		promoHTML = `<span class="badge badge-promo">ON SALE</span>`
-	}
-
-	categoryHTML := ""
-	if item.Category.Valid {
-		categoryHTML = `<span class="item-category">` + item.Category.String + `</span>`
-	}
-
-	html := fmt.Sprintf(`
-		<div class="scan-result-item">
-			<div class="scan-item-image">
-				%s
-				%s
-			</div>
-			<div class="scan-item-info">
-				<h3 class="scan-item-name">%s</h3>
-				%s
-				<span class="scan-item-price">$%.2f</span>
-			</div>
-			<button
-				class="btn btn-primary btn-block"
-				hx-post="/partials/cart/add?item_id=%s"
-				hx-swap="none"
-			>
-				Add to Cart
-			</button>
-		</div>
-	`, imageHTML, promoHTML, item.Name, categoryHTML, item.Price, item.ID.String())
-
-	w.Write([]byte(html))
+	pages.ScanResultItem(*item).Render(r.Context(), w)
 }
 
 func (h *Handler) CartAdd(w http.ResponseWriter, r *http.Request) {
