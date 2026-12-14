@@ -186,6 +186,54 @@ func (h *Handler) Wishlist(w http.ResponseWriter, r *http.Request) {
 	pages.WishlistPage(detail).Render(r.Context(), w)
 }
 
+func (h *Handler) Receipts(w http.ResponseWriter, r *http.Request) {
+	session := auth.RequireUser(w, r)
+	if session == nil {
+		return
+	}
+
+	receipts, err := h.Services.Receipts.ListForUser(r.Context(), session.UserID)
+	if err != nil {
+		http.Error(w, "Failed to load receipts", http.StatusInternalServerError)
+		return
+	}
+
+	if r.Header.Get("HX-Request") == "true" {
+		pages.ReceiptsContent(receipts).Render(r.Context(), w)
+		return
+	}
+	pages.ReceiptsPage(receipts).Render(r.Context(), w)
+}
+
+func (h *Handler) Receipt(w http.ResponseWriter, r *http.Request) {
+	session := auth.RequireUser(w, r)
+	if session == nil {
+		return
+	}
+
+	receiptID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+
+	receipt, err := h.Services.Receipts.Get(r.Context(), session.UserID, receiptID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			http.NotFound(w, r)
+			return
+		}
+		http.Error(w, "Failed to load receipt", http.StatusInternalServerError)
+		return
+	}
+
+	if r.Header.Get("HX-Request") == "true" {
+		pages.ReceiptContent(receipt).Render(r.Context(), w)
+		return
+	}
+	pages.ReceiptPage(receipt).Render(r.Context(), w)
+}
+
 func (h *Handler) Account(w http.ResponseWriter, r *http.Request) {
 	session := auth.GetSession(r.Context())
 

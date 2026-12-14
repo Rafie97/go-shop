@@ -6,7 +6,7 @@
 - 03 — done
 - 04 — done
 - 05 — done
-- 06 — todo
+- 06 — done
 - 07 — todo
 - 08 — todo
 
@@ -182,4 +182,48 @@ Manual checks outstanding (browser):
 - As a second browser/private window, open user1's wishlist URL (404) and try deleting it from devtools; user1's list must remain.
 - Signed out, Add to wishlist and `/account/wishlists` both send you to `/login`.
 - Blank/too-long names show an error and are not saved (error is shown as a toast).
+
+## Plan 06 — Checkout and receipts (done)
+
+Files changed:
+- internal/services/cart.go — moved the rate to package constant `TaxRate = 0.0825`.
+- internal/services/receipts.go — new `ReceiptsService` (`Checkout` in a transaction, `ListForUser`, `Get`, `BuyAgain`, `HasPurchased`) and `ErrEmptyCart`.
+- internal/services/services.go — registered `Receipts`.
+- internal/services/reviews.go — `Review.VerifiedPurchase` computed in `ForItem` with the `EXISTS` receipt query.
+- internal/handlers/pages/pages.go — `Receipts` and `Receipt` page handlers (RequireUser, 404s, HTMX/full rendering).
+- internal/handlers/partials/partials.go — `CartCheckout` and `ReceiptBuyAgain` (HX-Redirect; empty cart shows an error toast).
+- internal/router/router.go — `/account/receipts`, `/account/receipts/{id}`, `POST /partials/cart/checkout`, `POST /partials/receipts/{id}/buy-again`.
+- templates/pages/cart.templ — "Place order" button plus "No payment is taken." note.
+- templates/pages/receipts.templ — new receipts list and detail pages.
+- templates/pages/account.templ — Receipts link now HTMX; Settings link removed.
+- templates/pages/reviews.templ — "✓ Verified purchase" marker.
+- static/css/app.css — `/* Receipts */` styles (detail reuses `.cart-summary`).
+- docs/plans/STATUS.md — this file.
+
+Deviations:
+- `TaxRate` is the shared package constant the plan suggested; both cart and receipts use it.
+- Empty-cart checkout returns 204 with an error toast so HTMX does not swap/clear the summary; the plan only said to show the toast.
+- `ItemCount` counts units (sum of quantities), so a cart with 2 + 1 shows "3 items".
+- `HasPurchased` is implemented as specified but the verified marker is computed inside `ForItem` with the plan's single `EXISTS` query.
+- The unused `iconSettings` templ helper was left in place; only the Settings nav link was removed.
+
+Verified in the terminal:
+- Cart with 2 × $1.50 + 1 × $9.99 shows Place order, the no-payment note, and subtotal $12.99 / tax $1.07 / total $14.06.
+- Placing the order creates exactly one receipt, redirects to its page, and empties the cart.
+- Receipt shows both lines (prices 1.50/9.99, quantities 2 and 1) and the same totals; `/account/receipts` lists "3 items" and $14.06.
+- Changing the item price to $5.00 afterwards leaves the receipt at the old price/total.
+- Buy again redirects to `/cart` and restores quantities 2 and 1.
+- Empty-cart checkout returns 204 with the "Your cart is empty" toast and creates no receipt.
+- User2 gets 404 on user1's receipt and on buy-again; user2's cart stays empty.
+- A purchased item's review shows "✓ Verified purchase"; an unbought item's review does not.
+- The Account page has no Settings link and the Receipts link uses `hx-get`.
+
+Manual checks outstanding (browser):
+- Add 2 of one item and 1 of another, place the order, and confirm the receipt lines/subtotal/8.25% tax/total match the cart and the cart is empty.
+- `/account/receipts` lists the receipt; change an item price in admin and reopen the receipt to confirm the old price.
+- Buy again puts the same items/quantities back in the cart.
+- With an empty cart, the button is not shown; calling checkout directly shows the "Your cart is empty" toast and creates nothing.
+- As a second user, opening the receipt URL returns 404 and buy-again adds nothing.
+- Reviews for bought items show "✓ Verified purchase"; unbought reviews do not.
+- The Account page has no Settings link.
 

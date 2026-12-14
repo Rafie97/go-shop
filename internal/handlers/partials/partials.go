@@ -236,6 +236,52 @@ func (h *Handler) ItemReviewSubmit(w http.ResponseWriter, r *http.Request) {
 	h.renderReviews(w, r, itemID, "")
 }
 
+func (h *Handler) CartCheckout(w http.ResponseWriter, r *http.Request) {
+	session := auth.RequireUser(w, r)
+	if session == nil {
+		return
+	}
+
+	receipt, err := h.Services.Receipts.Checkout(r.Context(), session.UserID)
+	if err != nil {
+		if errors.Is(err, services.ErrEmptyCart) {
+			h.toast(w, "Your cart is empty", "error")
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		http.Error(w, "Failed to place order", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("HX-Redirect", "/account/receipts/"+receipt.ID.String())
+	w.WriteHeader(http.StatusOK)
+}
+
+func (h *Handler) ReceiptBuyAgain(w http.ResponseWriter, r *http.Request) {
+	session := auth.RequireUser(w, r)
+	if session == nil {
+		return
+	}
+
+	receiptID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		http.Error(w, "Invalid receipt ID", http.StatusBadRequest)
+		return
+	}
+
+	if err := h.Services.Receipts.BuyAgain(r.Context(), session.UserID, receiptID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			http.NotFound(w, r)
+			return
+		}
+		http.Error(w, "Failed to add items to cart", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("HX-Redirect", "/cart")
+	w.WriteHeader(http.StatusOK)
+}
+
 func (h *Handler) toast(w http.ResponseWriter, message, kind string) {
 	payload, err := json.Marshal(map[string]any{
 		"showToast": map[string]string{"message": message, "type": kind},

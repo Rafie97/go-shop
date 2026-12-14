@@ -69,11 +69,8 @@ templ AccountUser(session *auth.SessionData) {
 			@accountNavLinkHtmx("Wishlists", "/account/wishlists") {
 				@iconHeart()
 			}
-			@accountNavLink("Receipts", "/account/receipts") {
+			@accountNavLinkHtmx("Receipts", "/account/receipts") {
 				@iconReceipt()
-			}
-			@accountNavLink("Settings", "/account/settings") {
-				@iconSettings()
 			}
 		</nav>
 

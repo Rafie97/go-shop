@@ -69,6 +69,8 @@ func New(h *handlers.Handlers) http.Handler {
 	r.Get("/account", h.Pages.Account)
 	r.Get("/account/wishlists", h.Pages.Wishlists)
 	r.Get("/account/wishlists/{id}", h.Pages.Wishlist)
+	r.Get("/account/receipts", h.Pages.Receipts)
+	r.Get("/account/receipts/{id}", h.Pages.Receipt)
 	r.Get("/item/{id}", h.Pages.Item)
 	r.Get("/connect", h.Pages.Connect)
 
@@ -79,6 +81,8 @@ func New(h *handlers.Handlers) http.Handler {
 		r.Patch("/cart/{id}", h.Partials.CartUpdate)
 		r.Delete("/cart/{id}", h.Partials.CartRemove)
 		r.Delete("/cart/clear", h.Partials.CartClear)
+		r.Post("/cart/checkout", h.Partials.CartCheckout)
+		r.Post("/receipts/{id}/buy-again", h.Partials.ReceiptBuyAgain)
 		r.Get("/map-legend", h.Partials.MapLegend)
 		r.Get("/map-legend-default", h.Partials.MapLegendDefault)
 		r.Get("/item/{id}/price-history", h.Partials.ItemPriceHistory)

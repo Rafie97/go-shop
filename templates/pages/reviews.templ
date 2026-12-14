@@ -29,6 +29,9 @@ templ ReviewsSection(itemID string, summary *services.ReviewSummary, signedIn bo
 									Anonymous
 								}
 							</span>
+							if review.VerifiedPurchase {
+								<span class="verified-purchase">✓ Verified purchase</span>
+							}
 							<span class="review-rating">{ strings.Repeat("★", review.Rating) }</span>
 							<span class="review-date">{ review.CreatedAt.Format("Jan 2, 2006") }</span>
 						</div>

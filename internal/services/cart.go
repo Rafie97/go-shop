@@ -8,6 +8,8 @@ import (
 	"github.com/rafa/go-shop/internal/models"
 )
 
+const TaxRate = 0.0825 // 8.25%
+
 type CartService struct {
 	pool    *pgxpool.Pool
 	taxRate float64
@@ -16,7 +18,7 @@ type CartService struct {
 func NewCartService(pool *pgxpool.Pool) *CartService {
 	return &CartService{
 		pool:    pool,
-		taxRate: 0.0825, // 8.25%
+		taxRate: TaxRate,
 	}
 }
 

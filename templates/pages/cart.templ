@@ -136,8 +136,13 @@ templ CartSummary(summary *models.CartSummary) {
 			<span>Total</span>
 			<span>{ fmt.Sprintf("$%.2f", summary.Total) }</span>
 		</div>
-		<button class="btn btn-primary btn-lg btn-block">
-			Checkout
+		<button
+			class="btn btn-primary btn-lg btn-block"
+			hx-post="/partials/cart/checkout"
+			hx-confirm="Place this order?"
+		>
+			Place order
 		</button>
+		<p class="muted summary-note">No payment is taken.</p>
 	</div>
 }

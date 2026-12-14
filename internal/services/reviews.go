@@ -17,14 +17,15 @@ func NewReviewsService(pool *pgxpool.Pool) *ReviewsService {
 }
 
 type Review struct {
-	ID           uuid.UUID
-	ItemID       uuid.UUID
-	ReviewerID   uuid.UUID
-	ReviewerName string
-	ReviewText   string
-	Rating       int
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	ID               uuid.UUID
+	ItemID           uuid.UUID
+	ReviewerID       uuid.UUID
+	ReviewerName     string
+	ReviewText       string
+	Rating           int
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+	VerifiedPurchase bool
 }
 
 type ReviewSummary struct {
@@ -39,7 +40,12 @@ type ReviewSummary struct {
 func (s *ReviewsService) ForItem(ctx context.Context, itemID, userID uuid.UUID) (*ReviewSummary, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT r.id, r.item_id, r.reviewer_id, COALESCE(r.reviewer_name, ''),
-		       COALESCE(r.review_text, ''), COALESCE(r.rating, 0), r.created_at, r.updated_at
+		       COALESCE(r.review_text, ''), COALESCE(r.rating, 0), r.created_at, r.updated_at,
+		       EXISTS (
+			       SELECT 1 FROM receipt_items ri
+			       JOIN receipts rc ON rc.id = ri.receipt_id
+			       WHERE rc.user_id = r.reviewer_id AND ri.item_id = r.item_id
+		       ) AS verified_purchase
 		FROM reviews r
 		WHERE r.item_id = $1
 		ORDER BY r.created_at DESC
@@ -58,6 +64,7 @@ func (s *ReviewsService) ForItem(ctx context.Context, itemID, userID uuid.UUID) 
 		err := rows.Scan(
 			&review.ID, &review.ItemID, &reviewerID, &review.ReviewerName,
 			&review.ReviewText, &review.Rating, &review.CreatedAt, &review.UpdatedAt,
+			&review.VerifiedPurchase,
 		)
 		if err != nil {
 			return nil, err
