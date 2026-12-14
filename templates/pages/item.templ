@@ -83,7 +83,9 @@ templ ItemContent(data ItemPageData) {
 			</section>
 		}
 
-		<div id="item-wishlist"></div>
+		<div id="item-wishlist">
+			@WishlistButton(data.Item.ID.String())
+		</div>
 		if data.Feeds == 0 {
 			<section
 				id="item-price-history"

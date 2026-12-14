@@ -67,6 +67,8 @@ func New(h *handlers.Handlers) http.Handler {
 	r.Get("/map", h.Pages.Map)
 	r.Get("/cart", h.Pages.Cart)
 	r.Get("/account", h.Pages.Account)
+	r.Get("/account/wishlists", h.Pages.Wishlists)
+	r.Get("/account/wishlists/{id}", h.Pages.Wishlist)
 	r.Get("/item/{id}", h.Pages.Item)
 	r.Get("/connect", h.Pages.Connect)
 
@@ -82,6 +84,12 @@ func New(h *handlers.Handlers) http.Handler {
 		r.Get("/item/{id}/price-history", h.Partials.ItemPriceHistory)
 		r.Get("/item/{id}/reviews", h.Partials.ItemReviews)
 		r.Post("/item/{id}/reviews", h.Partials.ItemReviewSubmit)
+		r.Get("/item/{id}/wishlist-picker", h.Partials.WishlistPicker)
+		r.Post("/wishlists", h.Partials.WishlistCreate)
+		r.Patch("/wishlists/{id}", h.Partials.WishlistRename)
+		r.Delete("/wishlists/{id}", h.Partials.WishlistDelete)
+		r.Post("/wishlists/{id}/items", h.Partials.WishlistAddItem)
+		r.Delete("/wishlists/{id}/items/{itemID}", h.Partials.WishlistRemoveItem)
 	})
 
 	// Admin portal

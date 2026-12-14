@@ -138,6 +138,54 @@ func (h *Handler) Item(w http.ResponseWriter, r *http.Request) {
 	pages.ItemPage(data).Render(r.Context(), w)
 }
 
+func (h *Handler) Wishlists(w http.ResponseWriter, r *http.Request) {
+	session := auth.RequireUser(w, r)
+	if session == nil {
+		return
+	}
+
+	lists, err := h.Services.Wishlists.ListForUser(r.Context(), session.UserID)
+	if err != nil {
+		http.Error(w, "Failed to load wishlists", http.StatusInternalServerError)
+		return
+	}
+
+	if r.Header.Get("HX-Request") == "true" {
+		pages.WishlistsContent(lists).Render(r.Context(), w)
+		return
+	}
+	pages.WishlistsPage(lists).Render(r.Context(), w)
+}
+
+func (h *Handler) Wishlist(w http.ResponseWriter, r *http.Request) {
+	session := auth.RequireUser(w, r)
+	if session == nil {
+		return
+	}
+
+	wishlistID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+
+	detail, err := h.Services.Wishlists.Get(r.Context(), session.UserID, wishlistID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			http.NotFound(w, r)
+			return
+		}
+		http.Error(w, "Failed to load wishlist", http.StatusInternalServerError)
+		return
+	}
+
+	if r.Header.Get("HX-Request") == "true" {
+		pages.WishlistContent(detail).Render(r.Context(), w)
+		return
+	}
+	pages.WishlistPage(detail).Render(r.Context(), w)
+}
+
 func (h *Handler) Account(w http.ResponseWriter, r *http.Request) {
 	session := auth.GetSession(r.Context())
 

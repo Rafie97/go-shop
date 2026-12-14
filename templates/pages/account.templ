@@ -66,7 +66,7 @@ templ AccountUser(session *auth.SessionData) {
 		}
 
 		<nav class="account-nav">
-			@accountNavLink("Wishlists", "/account/wishlists") {
+			@accountNavLinkHtmx("Wishlists", "/account/wishlists") {
 				@iconHeart()
 			}
 			@accountNavLink("Receipts", "/account/receipts") {
@@ -87,6 +87,23 @@ templ AccountUser(session *auth.SessionData) {
 
 templ accountNavLink(label, href string) {
 	<a href={ templ.SafeURL(href) } class="account-nav-link">
+		{ children... }
+		<span>{ label }</span>
+		<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20">
+			<polyline points="9 18 15 12 9 6"></polyline>
+		</svg>
+	</a>
+}
+
+templ accountNavLinkHtmx(label, href string) {
+	<a
+		href={ templ.SafeURL(href) }
+		class="account-nav-link"
+		hx-get={ href }
+		hx-target="#main-content"
+		hx-push-url="true"
+		hx-swap="innerHTML"
+	>
 		{ children... }
 		<span>{ label }</span>
 		<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20">

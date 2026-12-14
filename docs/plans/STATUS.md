@@ -5,7 +5,7 @@
 - 02 — done
 - 03 — done
 - 04 — done
-- 05 — todo
+- 05 — done
 - 06 — todo
 - 07 — todo
 - 08 — todo
@@ -144,4 +144,42 @@ Manual checks outstanding (browser):
 - Use the review form: save with 4 stars, see the toast and average; edit to 2 stars; submit with no rating and see the inline error.
 - Signed out, the item page shows reviews and the sign-in link with no form.
 - A review containing `<script>alert(1)</script>` shows as literal text.
+
+## Plan 05 — Wishlists (done)
+
+Files changed:
+- internal/services/wishlists.go — new `WishlistsService` (`ListForUser`, `Get`, `Create`, `Rename`, `Delete`, `AddItem`, `RemoveItem`) with name validation and user-scoped statements.
+- internal/services/services.go — registered `Wishlists`.
+- internal/handlers/pages/pages.go — `Wishlists` and `Wishlist` page handlers (RequireUser, 404s, HTMX/full rendering).
+- internal/handlers/partials/partials.go — `WishlistCreate`, `WishlistRename`, `WishlistDelete`, `WishlistAddItem`, `WishlistRemoveItem`, `WishlistPicker`, plus a JSON `toast` helper.
+- internal/router/router.go — `/account/wishlists`, `/account/wishlists/{id}` and the six wishlist partial routes.
+- templates/pages/wishlists.templ — new pages, header, button and picker components.
+- templates/pages/account.templ — Wishlists nav link now uses the HTMX link pattern (new `accountNavLinkHtmx` helper; Receipts/Settings untouched).
+- templates/pages/item.templ — `#item-wishlist` now renders `WishlistButton`.
+- static/css/app.css — `/* Wishlists */` styles.
+- docs/plans/STATUS.md — this file.
+
+Deviations:
+- The Cancel button reuses `GET /partials/item/{id}/wishlist-picker?cancel=1` to render `WishlistButton`; the plan did not define a separate route for restoring the button.
+- Invalid names return 204 with an error toast (via `HX-Trigger`) so HTMX leaves the form/header in place; success actions use `HX-Redirect`/toasts as specified. Toasts are JSON-encoded with `encoding/json`.
+- `AddItem`/`RemoveItem` use a CTE that keeps the ownership check and the insert/delete in one statement, as the plan asks; zero rows from the modification combined with an ownership flag distinguishes "already on list" from "not your list".
+- Name length is measured in Unicode characters.
+- A second dev user (`user2` / `pass12345`) was created for the ownership checks and left in the database.
+
+Verified in the terminal:
+- Item page has the Add to wishlist button and the picker shows the empty state.
+- Creating "Groceries" from the picker with the item: toast "Added to Groceries", picker returned, one item; `/account/wishlists` shows "Groceries" and "1 items".
+- Adding the same item again keeps the count at 1.
+- Detail page shows the item, Remove and Delete list; removing makes the count 0; rename returns the new header and a toast.
+- Ownership: user2 gets 404 on user1's list page and 404 on `DELETE /partials/wishlists/{id}`; the list still exists.
+- Signed out: `/account/wishlists` returns 303 to `/login`; the picker with `HX-Request` returns 200 with `HX-Redirect: /login`.
+- Blank and 101-character names return 204 with the error toast and add no lists.
+- Delete returns `HX-Redirect: /account/wishlists` and the list is gone.
+
+Manual checks outstanding (browser):
+- Run the picker flow (create "Groceries" from an item page), see the toast, and confirm `/account/wishlists` shows 1 item.
+- Remove the item, rename the list, delete it — each without a full page reload.
+- As a second browser/private window, open user1's wishlist URL (404) and try deleting it from devtools; user1's list must remain.
+- Signed out, Add to wishlist and `/account/wishlists` both send you to `/login`.
+- Blank/too-long names show an error and are not saved (error is shown as a toast).
 

@@ -1,6 +1,8 @@
 package partials
 
 import (
+	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -8,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/rafa/go-shop/internal/auth"
 	"github.com/rafa/go-shop/internal/config"
 	"github.com/rafa/go-shop/internal/services"
@@ -231,6 +234,236 @@ func (h *Handler) ItemReviewSubmit(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("HX-Trigger", `{"showToast": {"message": "Review saved", "type": "success"}}`)
 	h.renderReviews(w, r, itemID, "")
+}
+
+func (h *Handler) toast(w http.ResponseWriter, message, kind string) {
+	payload, err := json.Marshal(map[string]any{
+		"showToast": map[string]string{"message": message, "type": kind},
+	})
+	if err == nil {
+		w.Header().Set("HX-Trigger", string(payload))
+	}
+}
+
+func (h *Handler) WishlistCreate(w http.ResponseWriter, r *http.Request) {
+	session := auth.RequireUser(w, r)
+	if session == nil {
+		return
+	}
+
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Invalid form data", http.StatusBadRequest)
+		return
+	}
+
+	list, err := h.Services.Wishlists.Create(r.Context(), session.UserID, r.FormValue("name"))
+	if err != nil {
+		if errors.Is(err, services.ErrInvalidWishlistName) {
+			h.toast(w, err.Error(), "error")
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		http.Error(w, "Failed to create wishlist", http.StatusInternalServerError)
+		return
+	}
+
+	itemValue := r.FormValue("item_id")
+	if itemValue == "" {
+		w.Header().Set("HX-Redirect", "/account/wishlists/"+list.ID.String())
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+
+	itemID, err := uuid.Parse(itemValue)
+	if err != nil {
+		http.Error(w, "Invalid item ID", http.StatusBadRequest)
+		return
+	}
+
+	if err := h.Services.Wishlists.AddItem(r.Context(), session.UserID, list.ID, itemID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			http.NotFound(w, r)
+			return
+		}
+		http.Error(w, "Failed to add item", http.StatusInternalServerError)
+		return
+	}
+
+	lists, err := h.Services.Wishlists.ListForUser(r.Context(), session.UserID)
+	if err != nil {
+		http.Error(w, "Failed to load wishlists", http.StatusInternalServerError)
+		return
+	}
+
+	h.toast(w, "Added to "+list.Name, "success")
+	pages.WishlistPicker(itemValue, lists).Render(r.Context(), w)
+}
+
+func (h *Handler) WishlistRename(w http.ResponseWriter, r *http.Request) {
+	session := auth.RequireUser(w, r)
+	if session == nil {
+		return
+	}
+
+	wishlistID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		http.Error(w, "Invalid wishlist ID", http.StatusBadRequest)
+		return
+	}
+
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Invalid form data", http.StatusBadRequest)
+		return
+	}
+
+	name := r.FormValue("name")
+	if err := h.Services.Wishlists.Rename(r.Context(), session.UserID, wishlistID, name); err != nil {
+		if errors.Is(err, services.ErrInvalidWishlistName) {
+			h.toast(w, err.Error(), "error")
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if errors.Is(err, pgx.ErrNoRows) {
+			http.NotFound(w, r)
+			return
+		}
+		http.Error(w, "Failed to rename wishlist", http.StatusInternalServerError)
+		return
+	}
+
+	h.toast(w, "List renamed", "success")
+	pages.WishlistHeader(strings.TrimSpace(name)).Render(r.Context(), w)
+}
+
+func (h *Handler) WishlistDelete(w http.ResponseWriter, r *http.Request) {
+	session := auth.RequireUser(w, r)
+	if session == nil {
+		return
+	}
+
+	wishlistID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		http.Error(w, "Invalid wishlist ID", http.StatusBadRequest)
+		return
+	}
+
+	if err := h.Services.Wishlists.Delete(r.Context(), session.UserID, wishlistID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			http.NotFound(w, r)
+			return
+		}
+		http.Error(w, "Failed to delete wishlist", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("HX-Redirect", "/account/wishlists")
+	w.WriteHeader(http.StatusOK)
+}
+
+func (h *Handler) WishlistAddItem(w http.ResponseWriter, r *http.Request) {
+	session := auth.RequireUser(w, r)
+	if session == nil {
+		return
+	}
+
+	wishlistID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		http.Error(w, "Invalid wishlist ID", http.StatusBadRequest)
+		return
+	}
+
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Invalid form data", http.StatusBadRequest)
+		return
+	}
+
+	itemID, err := uuid.Parse(r.FormValue("item_id"))
+	if err != nil {
+		http.Error(w, "Invalid item ID", http.StatusBadRequest)
+		return
+	}
+
+	if err := h.Services.Wishlists.AddItem(r.Context(), session.UserID, wishlistID, itemID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			http.NotFound(w, r)
+			return
+		}
+		http.Error(w, "Failed to add item", http.StatusInternalServerError)
+		return
+	}
+
+	lists, err := h.Services.Wishlists.ListForUser(r.Context(), session.UserID)
+	if err != nil {
+		http.Error(w, "Failed to load wishlists", http.StatusInternalServerError)
+		return
+	}
+
+	listName := ""
+	for _, list := range lists {
+		if list.ID == wishlistID {
+			listName = list.Name
+			break
+		}
+	}
+
+	h.toast(w, "Added to "+listName, "success")
+	pages.WishlistPicker(itemID.String(), lists).Render(r.Context(), w)
+}
+
+func (h *Handler) WishlistRemoveItem(w http.ResponseWriter, r *http.Request) {
+	session := auth.RequireUser(w, r)
+	if session == nil {
+		return
+	}
+
+	wishlistID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		http.Error(w, "Invalid wishlist ID", http.StatusBadRequest)
+		return
+	}
+
+	itemID, err := uuid.Parse(chi.URLParam(r, "itemID"))
+	if err != nil {
+		http.Error(w, "Invalid item ID", http.StatusBadRequest)
+		return
+	}
+
+	if err := h.Services.Wishlists.RemoveItem(r.Context(), session.UserID, wishlistID, itemID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			http.NotFound(w, r)
+			return
+		}
+		http.Error(w, "Failed to remove item", http.StatusInternalServerError)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+}
+
+func (h *Handler) WishlistPicker(w http.ResponseWriter, r *http.Request) {
+	session := auth.RequireUser(w, r)
+	if session == nil {
+		return
+	}
+
+	itemID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		http.Error(w, "Invalid item ID", http.StatusBadRequest)
+		return
+	}
+
+	if r.URL.Query().Get("cancel") == "1" {
+		pages.WishlistButton(itemID.String()).Render(r.Context(), w)
+		return
+	}
+
+	lists, err := h.Services.Wishlists.ListForUser(r.Context(), session.UserID)
+	if err != nil {
+		http.Error(w, "Failed to load wishlists", http.StatusInternalServerError)
+		return
+	}
+
+	pages.WishlistPicker(itemID.String(), lists).Render(r.Context(), w)
 }
 
 func (h *Handler) renderReviews(w http.ResponseWriter, r *http.Request, itemID uuid.UUID, formError string) {
