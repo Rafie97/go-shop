@@ -63,6 +63,7 @@ func New(h *handlers.Handlers) http.Handler {
 	// Public pages (mobile app)
 	r.Get("/", h.Pages.Home)
 	r.Get("/scan", h.Pages.Scan)
+	r.Get("/promo/all", h.Pages.AllItems)
 	r.Get("/promo", h.Pages.Promo)
 	r.Get("/map", h.Pages.Map)
 	r.Get("/cart", h.Pages.Cart)

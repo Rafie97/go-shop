@@ -7,15 +7,21 @@ import (
 	"fmt"
 )
 
-templ Promo(items []models.Item) {
+type RecipeWithIngredients struct {
+	Recipe      models.Recipe
+	Ingredients []models.Item
+	TotalCost   float64
+}
+
+templ Promo(items []models.Item, recipes []RecipeWithIngredients) {
 	@layouts.AppPage("Promos", "promo") {
-		@PromoContent(items)
+		@PromoContent(items, recipes)
 	}
 }
 
-templ PromoContent(items []models.Item) {
+templ PromoContent(items []models.Item, recipes []RecipeWithIngredients) {
 	<div class="promo-page">
-		@components.PageHeader("On Sale") {
+		@components.PageHeader("Today's best deals") {
 			<button
 				class="btn btn-ghost"
 				hx-get="/promo"
@@ -31,15 +37,42 @@ templ PromoContent(items []models.Item) {
 			</button>
 		}
 
-		if len(items) == 0 {
-			@components.EmptyState("No items on sale right now", "🏷️")
-		} else {
-			<div class="promo-grid" id="promo-grid">
-				for _, item := range items {
-					@PromoCard(item)
-				}
-			</div>
+		if len(recipes) > 0 {
+			<section class="promo-recipes">
+				<h2>Take-and-make recipes</h2>
+				<div class="recipe-row">
+					for _, recipe := range recipes {
+						@RecipeCard(recipe)
+					}
+				</div>
+			</section>
 		}
+
+		<section class="promo-sale">
+			<div class="section-header">
+				<h2>On sale</h2>
+				<a
+					href="/promo/all"
+					class="btn btn-ghost btn-sm"
+					hx-get="/promo/all"
+					hx-target="#main-content"
+					hx-push-url="true"
+					hx-swap="innerHTML"
+				>
+					See all
+				</a>
+			</div>
+
+			if len(items) == 0 {
+				@components.EmptyState("No items on sale right now", "🏷️")
+			} else {
+				<div class="promo-grid" id="promo-grid">
+					for _, item := range items {
+						@PromoCard(item)
+					}
+				</div>
+			}
+		</section>
 	</div>
 }
 
@@ -59,7 +92,9 @@ templ PromoCard(item models.Item) {
 					<div class="promo-placeholder"></div>
 				}
 			</a>
-			@components.Badge("ON SALE", "promo")
+			if item.Promo {
+				@components.Badge("ON SALE", "promo")
+			}
 		</div>
 		<div class="promo-info">
 			<h4 class="promo-name">
@@ -85,5 +120,60 @@ templ PromoCard(item models.Item) {
 		>
 			Add to Cart
 		</button>
+	</div>
+}
+
+templ RecipeCard(recipe RecipeWithIngredients) {
+	if recipe.Recipe.Item != nil {
+		<a
+			class="recipe-card"
+			href={ templ.SafeURL("/item/" + recipe.Recipe.Item.ID.String() + "?from=promo") }
+			hx-get={ "/item/" + recipe.Recipe.Item.ID.String() + "?from=promo" }
+			hx-target="#main-content"
+			hx-push-url="true"
+			hx-swap="innerHTML"
+		>
+			<div class="recipe-card-image">
+				if recipe.Recipe.Item.ImageLink.Valid && recipe.Recipe.Item.ImageLink.String != "" {
+					<img src={ recipe.Recipe.Item.ImageLink.String } alt={ recipe.Recipe.Item.Name } loading="lazy"/>
+				} else {
+					<div class="recipe-card-placeholder">📖</div>
+				}
+			</div>
+			<div class="recipe-card-info">
+				<h4>{ recipe.Recipe.Item.Name }</h4>
+				<span class="recipe-card-feeds">Feeds { fmt.Sprint(recipe.Recipe.Feeds) }</span>
+				<span class="recipe-card-price">{ fmt.Sprintf("$%.2f", recipe.Recipe.Item.Price) }</span>
+			</div>
+		</a>
+	}
+}
+
+templ AllItemsPage(items []models.Item) {
+	@layouts.AppPage("All items", "promo") {
+		@AllItemsContent(items)
+	}
+}
+
+templ AllItemsContent(items []models.Item) {
+	<div class="all-items-page">
+		<a
+			href="/promo"
+			class="back-link"
+			hx-get="/promo"
+			hx-target="#main-content"
+			hx-push-url="true"
+			hx-swap="innerHTML"
+		>
+			Back
+		</a>
+
+		<h1>All items</h1>
+
+		<div class="promo-grid" id="all-items-grid">
+			for _, item := range items {
+				@PromoCard(item)
+			}
+		</div>
 	</div>
 }

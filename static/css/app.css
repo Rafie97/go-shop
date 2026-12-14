@@ -542,6 +542,99 @@ img {
   margin: 0 var(--space-3) var(--space-3);
 }
 
+.promo-image a {
+  display: block;
+  height: 100%;
+}
+
+.promo-name a {
+  color: inherit;
+}
+
+.promo-recipes {
+  margin-bottom: var(--space-5);
+}
+
+.promo-recipes h2,
+.promo-sale h2 {
+  font-size: var(--text-lg);
+}
+
+.section-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.recipe-row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(min(14rem, 75%), 1fr);
+  gap: var(--space-3);
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  padding-bottom: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.recipe-row > * {
+  scroll-snap-align: start;
+}
+
+.recipe-row .recipe-card {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-card);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  box-shadow: var(--shadow);
+  border-top: 4px solid var(--secondary);
+  color: var(--text);
+}
+
+.recipe-row .recipe-card-image {
+  aspect-ratio: 16 / 10;
+  background: var(--border);
+}
+
+.recipe-row .recipe-card-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.recipe-row .recipe-card-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  font-size: var(--text-2xl);
+}
+
+.recipe-row .recipe-card-info {
+  padding: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.recipe-row .recipe-card-info h4 {
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.recipe-row .recipe-card-feeds,
+.recipe-row .recipe-card-price {
+  font-size: var(--text-sm);
+}
+
+.recipe-row .recipe-card-price {
+  font-weight: 700;
+  color: var(--secondary);
+}
+
 /* Map Page */
 .map-page {
   padding: var(--space-4);

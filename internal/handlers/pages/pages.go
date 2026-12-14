@@ -3,6 +3,7 @@ package pages
 import (
 	"encoding/base64"
 	"errors"
+	"log"
 	"net/http"
 	"strconv"
 
@@ -50,11 +51,50 @@ func (h *Handler) Promo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	recipeDetails, err := h.Services.Recipes.GetAll(r.Context())
+	if err != nil {
+		log.Printf("loading recipes for promo: %v", err)
+	}
+	recipes := promoRecipes(recipeDetails)
+
 	if r.Header.Get("HX-Request") == "true" {
-		pages.PromoContent(items).Render(r.Context(), w)
+		pages.PromoContent(items, recipes).Render(r.Context(), w)
 		return
 	}
-	pages.Promo(items).Render(r.Context(), w)
+	pages.Promo(items, recipes).Render(r.Context(), w)
+}
+
+func promoRecipes(details []services.RecipeWithDetails) []pages.RecipeWithIngredients {
+	var recipes []pages.RecipeWithIngredients
+	for _, detail := range details {
+		recipes = append(recipes, pages.RecipeWithIngredients{
+			Recipe:      detail.Recipe,
+			Ingredients: detail.Ingredients,
+			TotalCost:   detail.TotalCost,
+		})
+	}
+	return recipes
+}
+
+func (h *Handler) AllItems(w http.ResponseWriter, r *http.Request) {
+	items, err := h.Services.Items.GetAll(r.Context())
+	if err != nil {
+		http.Error(w, "Failed to load items", http.StatusInternalServerError)
+		return
+	}
+
+	var filtered []models.Item
+	for _, item := range items {
+		if !item.IsRecipe {
+			filtered = append(filtered, item)
+		}
+	}
+
+	if r.Header.Get("HX-Request") == "true" {
+		pages.AllItemsContent(filtered).Render(r.Context(), w)
+		return
+	}
+	pages.AllItemsPage(filtered).Render(r.Context(), w)
 }
 
 func (h *Handler) Map(w http.ResponseWriter, r *http.Request) {

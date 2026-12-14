@@ -7,7 +7,7 @@
 - 04 — done
 - 05 — done
 - 06 — done
-- 07 — todo
+- 07 — done
 - 08 — todo
 
 ## Plan 00 — Setup and migrations (done)
@@ -226,4 +226,30 @@ Manual checks outstanding (browser):
 - As a second user, opening the receipt URL returns 404 and buy-again adds nothing.
 - Reviews for bought items show "✓ Verified purchase"; unbought reviews do not.
 - The Account page has no Settings link.
+
+## Plan 07 — Recipes on the Promo page (done)
+
+Files changed:
+- internal/handlers/pages/pages.go — `Promo` also loads recipes (logs and continues on error) and passes both lists; added `promoRecipes` conversion helper and the `AllItems` handler.
+- internal/router/router.go — `/promo/all` registered before `/promo`.
+- templates/pages/promo.templ — heading "Today's best deals"; recipe section with horizontally scrolling `.recipe-row`; "On sale" section with a "See all" HTMX link; conditional ON SALE badge in `PromoCard`; new `RecipeCard` and `AllItemsPage`/`AllItemsContent`.
+- static/css/app.css — `.recipe-row`, `.section-header`, recipe card accent styles (scoped under `.recipe-row` so admin recipe cards are unaffected).
+- docs/plans/STATUS.md — this file.
+
+Deviations:
+- `RecipeWithIngredients` is defined in `templates/pages` and converted in the handler, mirroring the admin recipes approach the plan pointed to.
+- The whole recipe card is an anchor to `/item/{id}?from=promo` (image, name, Feeds and price all clickable); there is no cart button on the card, as requested.
+- Recipe card CSS is prefixed with `.recipe-row` to avoid changing the admin portal's `.recipe-card` styles.
+
+Verified in the terminal:
+- `/promo` shows "Today's best deals", the recipe row before "On sale", the seeded recipe name, "Feeds 2" and a `/item/{id}?from=promo` link; exactly one ON SALE badge (the one promo item).
+- `/promo` HTMX requests return content only.
+- `/promo/all` shows "All items", lists non-recipe items, excludes the recipe item, has exactly one ON SALE badge, highlights the Promos tab, and returns only content for HTMX requests.
+
+Manual checks outstanding (browser):
+- With at least one recipe and one promo item, `/promo` shows the recipe row first; clicking a recipe card opens its item page.
+- With no recipes, the recipe section is hidden completely (not tested destructively here because the dev database has seeded recipes; the template guards on `len(recipes) > 0`).
+- At 375px wide the recipe row scrolls sideways and the page itself does not.
+- "See all" opens `/promo/all`; only sale items show ON SALE on both pages.
+- Reloading `/promo/all` shows the full page with the Promos tab highlighted.
 
