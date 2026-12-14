@@ -84,8 +84,22 @@ templ ItemContent(data ItemPageData) {
 		}
 
 		<div id="item-wishlist"></div>
-		<section id="item-price-history" class="item-section"></section>
-		<section id="item-reviews" class="item-section"></section>
+		if data.Feeds == 0 {
+			<section
+				id="item-price-history"
+				class="item-section"
+				hx-get={ "/partials/item/" + data.Item.ID.String() + "/price-history" }
+				hx-trigger="load"
+				hx-swap="innerHTML"
+			></section>
+		}
+		<section
+			id="item-reviews"
+			class="item-section"
+			hx-get={ "/partials/item/" + data.Item.ID.String() + "/reviews" }
+			hx-trigger="load"
+			hx-swap="innerHTML"
+		></section>
 	</div>
 }
 

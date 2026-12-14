@@ -1132,6 +1132,122 @@ img {
   font-weight: 600;
 }
 
+/* Reviews and price history */
+.muted {
+  color: var(--text-muted);
+}
+
+.price-chart {
+  height: clamp(6rem, 20vw, 10rem);
+  color: var(--primary);
+}
+
+.price-chart-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.reviews-summary {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  margin-bottom: var(--space-3);
+}
+
+.review-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.review {
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.review:last-child {
+  border-bottom: none;
+}
+
+.review-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.review-author {
+  font-weight: 600;
+}
+
+.review-rating {
+  color: var(--warning);
+  letter-spacing: 0.1em;
+}
+
+.review-date {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.review-text {
+  margin-top: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.review-form {
+  margin-top: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.rating-options {
+  border: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.rating-options legend {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  margin-bottom: var(--space-2);
+}
+
+.rating-option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--touch-target);
+  min-height: var(--touch-target);
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.rating-option:has(input:checked) {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.form-error {
+  color: var(--danger);
+  font-size: var(--text-sm);
+}
+
+.review-signin {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target);
+}
+
 /* Wide screens */
 @media (min-width: 64rem) {
   .cart-content {

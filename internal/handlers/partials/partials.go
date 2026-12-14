@@ -3,6 +3,8 @@ package partials
 import (
 	"net/http"
 	"strconv"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -156,4 +158,94 @@ func (h *Handler) MapLegend(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) MapLegendDefault(w http.ResponseWriter, r *http.Request) {
 	pages.MapLegendDefault().Render(r.Context(), w)
+}
+
+func (h *Handler) ItemPriceHistory(w http.ResponseWriter, r *http.Request) {
+	itemID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		http.Error(w, "Invalid item ID", http.StatusBadRequest)
+		return
+	}
+
+	points, err := h.Services.Items.PriceHistory(r.Context(), itemID)
+	if err != nil {
+		http.Error(w, "Failed to load price history", http.StatusInternalServerError)
+		return
+	}
+
+	converted := make([]pages.PricePoint, len(points))
+	for i, point := range points {
+		converted[i] = pages.PricePoint{Price: point.Price, RecordedAt: point.RecordedAt}
+	}
+
+	pages.PriceChart(converted).Render(r.Context(), w)
+}
+
+func (h *Handler) ItemReviews(w http.ResponseWriter, r *http.Request) {
+	itemID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		http.Error(w, "Invalid item ID", http.StatusBadRequest)
+		return
+	}
+	h.renderReviews(w, r, itemID, "")
+}
+
+func (h *Handler) ItemReviewSubmit(w http.ResponseWriter, r *http.Request) {
+	session := auth.RequireUser(w, r)
+	if session == nil {
+		return
+	}
+
+	itemID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		http.Error(w, "Invalid item ID", http.StatusBadRequest)
+		return
+	}
+
+	if err := r.ParseForm(); err != nil {
+		h.renderReviews(w, r, itemID, "Invalid form data")
+		return
+	}
+
+	rating, err := strconv.Atoi(r.FormValue("rating"))
+	if err != nil || rating < 1 || rating > 5 {
+		h.renderReviews(w, r, itemID, "Choose a rating from 1 to 5")
+		return
+	}
+
+	text := strings.TrimSpace(r.FormValue("text"))
+	if utf8.RuneCountInString(text) > 2000 {
+		h.renderReviews(w, r, itemID, "Reviews can be up to 2000 characters")
+		return
+	}
+
+	name := session.Name
+	if name == "" {
+		name = session.Username
+	}
+
+	if err := h.Services.Reviews.Upsert(r.Context(), itemID, session.UserID, name, rating, text); err != nil {
+		http.Error(w, "Failed to save review", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("HX-Trigger", `{"showToast": {"message": "Review saved", "type": "success"}}`)
+	h.renderReviews(w, r, itemID, "")
+}
+
+func (h *Handler) renderReviews(w http.ResponseWriter, r *http.Request, itemID uuid.UUID, formError string) {
+	session := auth.GetSession(r.Context())
+	userID := uuid.Nil
+	signedIn := session != nil
+	if session != nil {
+		userID = session.UserID
+	}
+
+	summary, err := h.Services.Reviews.ForItem(r.Context(), itemID, userID)
+	if err != nil {
+		http.Error(w, "Failed to load reviews", http.StatusInternalServerError)
+		return
+	}
+
+	pages.ReviewsSection(itemID.String(), summary, signedIn, formError).Render(r.Context(), w)
 }

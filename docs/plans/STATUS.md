@@ -4,7 +4,7 @@
 - 01 — done
 - 02 — done
 - 03 — done
-- 04 — todo
+- 04 — done
 - 05 — todo
 - 06 — todo
 - 07 — todo
@@ -109,4 +109,39 @@ Manual checks outstanding (browser):
 - Click each item link (scan result, promo card, map aisle product, cart line): the item page opens without a full reload, the right tab stays highlighted, and Back returns to the previous page.
 - Reloading `/item/{id}` directly shows the full page with the tab bar.
 - Create a recipe in `/admin/recipes` and check its item page shows ingredients and "Feeds N" — currently blocked because the admin recipe create/edit routes do not exist in this repo (seeded data was used for the terminal checks).
+
+## Plan 04 — Reviews and price history (done)
+
+Files changed:
+- internal/services/items.go — `recordPrice` called from `Create` and `Update`; added `PricePoint` and `PriceHistory` (40 newest, reversed).
+- internal/services/reviews.go — new `ReviewsService` with `ForItem` (summary, average, mine) and `Upsert`.
+- internal/services/services.go — registered `Reviews`.
+- internal/handlers/partials/partials.go — `ItemPriceHistory`, `ItemReviews`, `ItemReviewSubmit` and shared `renderReviews` (rating/text validation, name fallback, toast trigger).
+- internal/router/router.go — the three `/partials/item/{id}/...` routes.
+- templates/pages/pricechart.templ — new `PricePoint`, `PriceChart` and chart helpers (polyline, low/high/current, aria label).
+- templates/pages/reviews.templ — new `ReviewsSection` (summary, list, form/pre-fill/errors, guest sign-in link).
+- templates/pages/item.templ — lazy loading for price history (skipped for recipes) and reviews.
+- static/css/app.css — `/* Reviews and price history */` styles.
+- docs/plans/STATUS.md — this file.
+
+Deviations:
+- `PricePoint` is defined in `templates/pages` and converted in the partial handler (the plan allowed an equivalent template type); no template imported `services` before. `ReviewsSection` does use `services.ReviewSummary` as the plan's signature specifies.
+- Review length validation counts Unicode characters (`utf8.RuneCountInString`), not bytes.
+- The reviews section still loads for recipe items; only price history is skipped, as the plan says.
+- Fixed a test-data accident during verification: an early PUT request sent an empty body and blanked the shared test item; it was restored with SQL and the accidental 0.00 price point was removed.
+
+Verified in the terminal:
+- Price Test item (created at 10.00, changed to 11, 12, 13, then saved again at 13): exactly 4 price-history rows; the price-history partial contains a polyline and Low/High/Current.
+- A newly created item with one price shows "Not enough price history yet."
+- Review POST as admin: 4 stars gives "4.0 / 5 (1)"; editing to 2 gives "2.0 / 5 (1)" with still one review row.
+- Posting without a rating shows "Choose a rating from 1 to 5" and does not add/change a row.
+- Guest review partial shows existing reviews and "Sign in to write a review", with no form.
+- A review containing `<script>alert(1)</script>` renders escaped (`&lt;script&gt;...`).
+- The item page contains both lazy-load sections; the recipe item page has reviews but no price-history section.
+
+Manual checks outstanding (browser):
+- Change an item's price three times in `/admin/inventory` and see the chart line on its item page; saving the same price adds no new point (verified via the endpoint and psql).
+- Use the review form: save with 4 stars, see the toast and average; edit to 2 stars; submit with no rating and see the inline error.
+- Signed out, the item page shows reviews and the sign-in link with no form.
+- A review containing `<script>alert(1)</script>` shows as literal text.
 

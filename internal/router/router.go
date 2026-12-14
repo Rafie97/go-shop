@@ -79,6 +79,9 @@ func New(h *handlers.Handlers) http.Handler {
 		r.Delete("/cart/clear", h.Partials.CartClear)
 		r.Get("/map-legend", h.Partials.MapLegend)
 		r.Get("/map-legend-default", h.Partials.MapLegendDefault)
+		r.Get("/item/{id}/price-history", h.Partials.ItemPriceHistory)
+		r.Get("/item/{id}/reviews", h.Partials.ItemReviews)
+		r.Post("/item/{id}/reviews", h.Partials.ItemReviewSubmit)
 	})
 
 	// Admin portal
