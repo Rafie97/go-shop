@@ -1,9 +1,12 @@
 package pages
 
 import (
+	"strings"
+
 	"github.com/rafa/go-shop/templates/layouts"
 	"github.com/rafa/go-shop/templates/components"
 	"github.com/rafa/go-shop/internal/models"
+	"github.com/rafa/go-shop/internal/services"
 	"fmt"
 )
 
@@ -16,6 +19,23 @@ templ StoreMap(data *models.MapData) {
 templ StoreMapContent(data *models.MapData) {
 	<div class="map-page">
 		@components.PageHeader("Store Map")
+
+		if data != nil && data.StoreMap != nil {
+			<label for="map-search" class="visually-hidden">Find a product</label>
+			<input
+				type="search"
+				id="map-search"
+				name="q"
+				class="search-input map-search"
+				placeholder="Find a product"
+				autocomplete="off"
+				hx-get={ "/partials/map-search?map_id=" + data.StoreMap.ID.String() }
+				hx-trigger="input changed delay:300ms, search"
+				hx-target="#map-search-results"
+				hx-swap="innerHTML"
+			/>
+			<div id="map-search-results" aria-live="polite"></div>
+		}
 
 		<div class="map-container">
 			if data == nil || data.StoreMap == nil {
@@ -116,6 +136,42 @@ templ MapLegendAisle(x, y int, items []models.Item) {
 			</ul>
 		}
 	</div>
+}
+
+templ MapSearchResults(results []services.ProductLocation, q string) {
+	if q != "" {
+		<div class="map-search-list" data-highlight={ highlightData(results) }>
+			if len(results) == 0 {
+				<p class="map-search-empty">No products match “{ q }”</p>
+			} else {
+				<ul class="map-search-rows">
+					for _, result := range results {
+						<li class="map-search-row">
+							<a
+								href={ templ.SafeURL("/item/" + result.Item.ID.String() + "?from=map") }
+								hx-get={ "/item/" + result.Item.ID.String() + "?from=map" }
+								hx-target="#main-content"
+								hx-push-url="true"
+								hx-swap="innerHTML"
+							>
+								{ result.Item.Name }
+							</a>
+							<span class="map-search-price">{ fmt.Sprintf("$%.2f", result.Item.Price) }</span>
+							<span class="map-search-aisle">Aisle ({ fmt.Sprint(result.X) }, { fmt.Sprint(result.Y) })</span>
+						</li>
+					}
+				</ul>
+			}
+		</div>
+	}
+}
+
+func highlightData(results []services.ProductLocation) string {
+	parts := make([]string, 0, len(results))
+	for _, result := range results {
+		parts = append(parts, fmt.Sprintf("%d,%d", result.X, result.Y))
+	}
+	return strings.Join(parts, ";")
 }
 
 func getCellType(x, y int, aisles []models.Aisle, walls []models.Wall) string {

@@ -164,6 +164,48 @@ func (s *StoreMapService) SaveMap(ctx context.Context, input SaveMapInput) error
 	return tx.Commit(ctx)
 }
 
+type ProductLocation struct {
+	Item models.Item
+	X    int
+	Y    int
+}
+
+// SearchProducts finds items in storeMapID's aisles whose name contains
+// query (case-insensitive). At most 20 results, ordered by name.
+func (s *StoreMapService) SearchProducts(ctx context.Context, storeMapID uuid.UUID, query string) ([]ProductLocation, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT i.id, i.barcode, i.name, i.category, i.image_link, i.price, i.promo,
+		       i.stock, i.is_recipe, i.created_at, i.updated_at,
+		       a.coordinate_x, a.coordinate_y
+		FROM aisle_products ap
+		JOIN aisles a ON a.id = ap.aisle_id
+		JOIN items i ON i.id = ap.item_id
+		WHERE a.store_map_id = $1 AND i.name ILIKE '%' || $2 || '%'
+		ORDER BY i.name
+		LIMIT 20
+	`, storeMapID, query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var results []ProductLocation
+	for rows.Next() {
+		var result ProductLocation
+		err := rows.Scan(
+			&result.Item.ID, &result.Item.Barcode, &result.Item.Name, &result.Item.Category,
+			&result.Item.ImageLink, &result.Item.Price, &result.Item.Promo, &result.Item.Stock,
+			&result.Item.IsRecipe, &result.Item.CreatedAt, &result.Item.UpdatedAt,
+			&result.X, &result.Y,
+		)
+		if err != nil {
+			return nil, err
+		}
+		results = append(results, result)
+	}
+	return results, nil
+}
+
 func (s *StoreMapService) GetAisleProducts(ctx context.Context, storeMapID uuid.UUID, x, y int) ([]models.Item, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT i.id, i.barcode, i.name, i.category, i.image_link, i.price, i.promo, i.stock, i.is_recipe, i.created_at, i.updated_at

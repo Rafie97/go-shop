@@ -236,6 +236,28 @@ func (h *Handler) ItemReviewSubmit(w http.ResponseWriter, r *http.Request) {
 	h.renderReviews(w, r, itemID, "")
 }
 
+func (h *Handler) MapSearch(w http.ResponseWriter, r *http.Request) {
+	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	if query == "" {
+		pages.MapSearchResults(nil, "").Render(r.Context(), w)
+		return
+	}
+
+	mapID, err := uuid.Parse(r.URL.Query().Get("map_id"))
+	if err != nil {
+		http.Error(w, "Invalid map ID", http.StatusBadRequest)
+		return
+	}
+
+	results, err := h.Services.StoreMap.SearchProducts(r.Context(), mapID, query)
+	if err != nil {
+		http.Error(w, "Failed to search products", http.StatusInternalServerError)
+		return
+	}
+
+	pages.MapSearchResults(results, query).Render(r.Context(), w)
+}
+
 func (h *Handler) CartCheckout(w http.ResponseWriter, r *http.Request) {
 	session := auth.RequireUser(w, r)
 	if session == nil {

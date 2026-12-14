@@ -86,6 +86,7 @@ func New(h *handlers.Handlers) http.Handler {
 		r.Post("/receipts/{id}/buy-again", h.Partials.ReceiptBuyAgain)
 		r.Get("/map-legend", h.Partials.MapLegend)
 		r.Get("/map-legend-default", h.Partials.MapLegendDefault)
+		r.Get("/map-search", h.Partials.MapSearch)
 		r.Get("/item/{id}/price-history", h.Partials.ItemPriceHistory)
 		r.Get("/item/{id}/reviews", h.Partials.ItemReviews)
 		r.Post("/item/{id}/reviews", h.Partials.ItemReviewSubmit)

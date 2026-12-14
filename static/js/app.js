@@ -59,6 +59,23 @@ document.body.addEventListener('htmx:beforeSwap', (event) => {
 document.body.addEventListener('htmx:afterSwap', (event) => {
   event.detail.target.classList.remove('htmx-loading');
   applyGridVars(event.detail.target);
+
+  if (event.detail.target.id === 'map-search-results') {
+    document.querySelectorAll('.map-cell.highlight').forEach((cell) => {
+      cell.classList.remove('highlight');
+    });
+
+    const holder = event.detail.target.querySelector('[data-highlight]');
+    if (holder && holder.dataset.highlight) {
+      holder.dataset.highlight.split(';').forEach((pair) => {
+        const [x, y] = pair.split(',');
+        const cell = document.querySelector(`.map-cell[data-x="${x}"][data-y="${y}"]`);
+        if (cell) {
+          cell.classList.add('highlight');
+        }
+      });
+    }
+  }
 });
 
 // Handle HTMX errors

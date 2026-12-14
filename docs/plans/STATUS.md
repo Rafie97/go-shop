@@ -8,7 +8,7 @@
 - 05 — done
 - 06 — done
 - 07 — done
-- 08 — todo
+- 08 — done
 
 ## Plan 00 — Setup and migrations (done)
 
@@ -252,4 +252,38 @@ Manual checks outstanding (browser):
 - At 375px wide the recipe row scrolls sideways and the page itself does not.
 - "See all" opens `/promo/all`; only sale items show ON SALE on both pages.
 - Reloading `/promo/all` shows the full page with the Promos tab highlighted.
+
+## Plan 08 — Map search (done)
+
+Files changed:
+- internal/services/storemap.go — added `ProductLocation` and `SearchProducts` (case-insensitive name match, max 20, ordered by name).
+- internal/handlers/partials/partials.go — added `MapSearch` (trimmed query, 400 for bad map ID, empty query clears results).
+- internal/router/router.go — `GET /partials/map-search`.
+- templates/pages/storemap.templ — search input + live results container above the map; new `MapSearchResults` and `highlightData` helper.
+- static/js/app.js — after an HTMX swap into `#map-search-results`, clears old highlights and applies `data-highlight` coordinates.
+- static/css/app.css — map search input/results styles, `.map-cell.highlight` outline and `.visually-hidden`.
+- docs/plans/STATUS.md — this file.
+
+Deviations:
+- The admin map editor only saves aisles and walls; it has no product-to-aisle assignment UI. To verify search, two products were placed in aisles (1,1) and (2,2) with SQL. The plan's "use /admin/map to put products in aisles" cannot be done through the current admin UI.
+- An empty `q` renders nothing (per the plan); the JS clears all highlights on every swap into the results container, so clearing the box removes them even with an empty response.
+- The highlight logic is added to the existing `htmx:afterSwap` listener, as the plan suggested.
+
+Verified in the terminal:
+- `/map` renders the visually-hidden label, the search input (targeting the map-search partial) and the `aria-live` results div.
+- Searching "i" returns both seeded aisle products, with `data-highlight="1,1;2,2"`, `?from=map` item links and "Aisle (1, 1)"/"Aisle (2, 2)".
+- Searching "Single" returns one item and `data-highlight="2,2"`.
+- An empty query returns an empty body; "zzz" shows "No products match" with `data-highlight=""`.
+- Searching `<b>x</b>` renders the tags escaped, not as HTML.
+- An invalid `map_id` returns 400.
+- Opening an item with `?from=map` marks the Map tab active.
+- app.js contains the map-search highlight handler and app.css contains the highlight outline rule.
+
+Manual checks outstanding (browser):
+- In `/admin/map`, place at least two products in two different aisles (not possible through the current admin UI; SQL seeding was used).
+- On `/map`, typing part of a product name shows matching rows and outlines their aisles within about half a second.
+- Changing the search clears old highlights and shows the new ones; clearing the box removes results and highlights.
+- A search with no matches shows "No products match" without highlights.
+- Tapping a result opens the item page with the Map tab highlighted.
+- Searching `<b>x</b>` shows the text literally in the no-match message.
 
