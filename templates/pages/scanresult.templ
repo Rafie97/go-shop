@@ -9,17 +9,35 @@ import (
 templ ScanResultItem(item models.Item) {
 	<div class="scan-result-item">
 		<div class="scan-item-image">
-			if item.ImageLink.Valid && item.ImageLink.String != "" {
-				<img src={ item.ImageLink.String } alt={ item.Name }/>
-			} else {
-				<div class="item-placeholder"></div>
-			}
+			<a
+				href={ templ.SafeURL("/item/" + item.ID.String() + "?from=scan") }
+				hx-get={ "/item/" + item.ID.String() + "?from=scan" }
+				hx-target="#main-content"
+				hx-push-url="true"
+				hx-swap="innerHTML"
+			>
+				if item.ImageLink.Valid && item.ImageLink.String != "" {
+					<img src={ item.ImageLink.String } alt={ item.Name }/>
+				} else {
+					<div class="item-placeholder"></div>
+				}
+			</a>
 			if item.Promo {
 				@components.Badge("ON SALE", "promo")
 			}
 		</div>
 		<div class="scan-item-info">
-			<h3 class="scan-item-name">{ item.Name }</h3>
+			<h3 class="scan-item-name">
+				<a
+					href={ templ.SafeURL("/item/" + item.ID.String() + "?from=scan") }
+					hx-get={ "/item/" + item.ID.String() + "?from=scan" }
+					hx-target="#main-content"
+					hx-push-url="true"
+					hx-swap="innerHTML"
+				>
+					{ item.Name }
+				</a>
+			</h3>
 			if item.Category.Valid {
 				<span class="item-category">{ item.Category.String }</span>
 			}

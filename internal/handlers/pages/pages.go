@@ -2,9 +2,13 @@ package pages
 
 import (
 	"encoding/base64"
+	"errors"
 	"net/http"
 	"strconv"
 
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/rafa/go-shop/internal/auth"
 	"github.com/rafa/go-shop/internal/config"
 	"github.com/rafa/go-shop/internal/models"
@@ -85,6 +89,53 @@ func (h *Handler) Cart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pages.Cart(summary).Render(r.Context(), w)
+}
+
+func (h *Handler) Item(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+
+	item, err := h.Services.Items.GetByID(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			http.NotFound(w, r)
+			return
+		}
+		http.Error(w, "Failed to load item", http.StatusInternalServerError)
+		return
+	}
+
+	activeTab := ""
+	switch r.URL.Query().Get("from") {
+	case "scan", "promo", "map", "cart", "account":
+		activeTab = r.URL.Query().Get("from")
+	}
+
+	data := pages.ItemPageData{
+		Item:      *item,
+		ActiveTab: activeTab,
+	}
+
+	if item.IsRecipe {
+		recipe, err := h.Services.Recipes.GetByItemID(r.Context(), id)
+		if err == nil {
+			data.Ingredients = recipe.Ingredients
+			data.Feeds = recipe.Recipe.Feeds
+			data.RecipeTotal = recipe.TotalCost
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			http.Error(w, "Failed to load recipe", http.StatusInternalServerError)
+			return
+		}
+	}
+
+	if r.Header.Get("HX-Request") == "true" {
+		pages.ItemContent(data).Render(r.Context(), w)
+		return
+	}
+	pages.ItemPage(data).Render(r.Context(), w)
 }
 
 func (h *Handler) Account(w http.ResponseWriter, r *http.Request) {

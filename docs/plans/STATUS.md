@@ -3,7 +3,7 @@
 - 00 — done
 - 01 — done
 - 02 — done
-- 03 — todo
+- 03 — done
 - 04 — todo
 - 05 — todo
 - 06 — todo
@@ -79,4 +79,34 @@ Manual checks outstanding (browser):
 - `/promo` at 1280px shows more than two columns.
 - `/cart` at 1280px with items shows the summary to the right of the list.
 - At 375px the admin portal shows navigation links and clicking an item in `/admin/inventory` shows its edit form.
+
+## Plan 03 — Item detail page (done)
+
+Files changed:
+- internal/auth/middleware.go — added `RequireUser` (HX-Redirect for HTMX, 303 to `/login` otherwise).
+- internal/handlers/partials/partials.go — `CartAdd`, `CartUpdate`, `CartRemove`, `CartClear` now use `auth.RequireUser`.
+- internal/services/recipes.go — added `GetByItemID`.
+- internal/handlers/pages/pages.go — added the `Item` handler (404 for bad/missing IDs, recipe details when applicable, HTMX/full rendering).
+- internal/router/router.go — added `GET /item/{id}`.
+- templates/pages/item.templ — new `ItemPageData`, `ItemPage`, `ItemContent` with back link, detail, ingredients and the three placeholders.
+- templates/pages/scanresult.templ, promo.templ, storemap.templ, cart.templ — image/name links with `?from=<tab>`.
+- static/css/app.css — `/* Item page */` styles (two-column at 40rem, media, sections, back link, ingredients).
+- docs/plans/STATUS.md — this file.
+
+Deviations:
+- `/admin/recipes` has no create/edit/search routes in this repo (only the GET page; its template posts to `/admin/recipes`, `/admin/recipes/{id}` and requests `/admin/recipes/new` and `/admin/recipes/search-items`, all of which 404). To verify the item page's recipe rendering I seeded an item + recipe + ingredient directly with SQL. The plan's "create a recipe in /admin/recipes" browser step cannot be done until those admin routes exist.
+- Added minimal styles for the ingredient list/total and the image placeholder (the plan only listed four rules, but the new markup needs them).
+- If `GetByItemID` fails with anything other than `pgx.ErrNoRows`, the handler returns 500 (the plan only specified the ErrNoRows behaviour).
+
+Verified in the terminal:
+- Scan, promo, map-legend and cart markup all link to `/item/{id}?from=<tab>`.
+- `/item/{id}?from=cart` returns the full page, highlights the Cart tab, has Add to Cart and the three placeholders; the same URL with `HX-Request: true` returns only `ItemContent`.
+- Seeded recipe item page shows "Feeds 2", the ingredients heading, a link to the ingredient item and the total ingredient cost.
+- `/item/not-a-uuid` and `/item/00000000-0000-0000-0000-000000000000` return 404.
+- Guest non-HTMX Add to Cart returns 303 to `/login`; HTMX requests get 200 with `HX-Redirect: /login`.
+
+Manual checks outstanding (browser):
+- Click each item link (scan result, promo card, map aisle product, cart line): the item page opens without a full reload, the right tab stays highlighted, and Back returns to the previous page.
+- Reloading `/item/{id}` directly shows the full page with the tab bar.
+- Create a recipe in `/admin/recipes` and check its item page shows ingredients and "Feeds N" — currently blocked because the admin recipe create/edit routes do not exist in this repo (seeded data was used for the terminal checks).
 

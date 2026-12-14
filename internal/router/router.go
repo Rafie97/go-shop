@@ -67,6 +67,7 @@ func New(h *handlers.Handlers) http.Handler {
 	r.Get("/map", h.Pages.Map)
 	r.Get("/cart", h.Pages.Cart)
 	r.Get("/account", h.Pages.Account)
+	r.Get("/item/{id}", h.Pages.Item)
 	r.Get("/connect", h.Pages.Connect)
 
 	// HTMX partials

@@ -46,15 +46,33 @@ templ PromoContent(items []models.Item) {
 templ PromoCard(item models.Item) {
 	<div class="promo-card" id={ "promo-" + item.ID.String() }>
 		<div class="promo-image">
-			if item.ImageLink.Valid && item.ImageLink.String != "" {
-				<img src={ item.ImageLink.String } alt={ item.Name } loading="lazy"/>
-			} else {
-				<div class="promo-placeholder"></div>
-			}
+			<a
+				href={ templ.SafeURL("/item/" + item.ID.String() + "?from=promo") }
+				hx-get={ "/item/" + item.ID.String() + "?from=promo" }
+				hx-target="#main-content"
+				hx-push-url="true"
+				hx-swap="innerHTML"
+			>
+				if item.ImageLink.Valid && item.ImageLink.String != "" {
+					<img src={ item.ImageLink.String } alt={ item.Name } loading="lazy"/>
+				} else {
+					<div class="promo-placeholder"></div>
+				}
+			</a>
 			@components.Badge("ON SALE", "promo")
 		</div>
 		<div class="promo-info">
-			<h4 class="promo-name">{ item.Name }</h4>
+			<h4 class="promo-name">
+				<a
+					href={ templ.SafeURL("/item/" + item.ID.String() + "?from=promo") }
+					hx-get={ "/item/" + item.ID.String() + "?from=promo" }
+					hx-target="#main-content"
+					hx-push-url="true"
+					hx-swap="innerHTML"
+				>
+					{ item.Name }
+				</a>
+			</h4>
 			if item.Category.Valid {
 				<span class="promo-category">{ item.Category.String }</span>
 			}

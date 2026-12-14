@@ -99,7 +99,17 @@ templ MapLegendAisle(x, y int, items []models.Item) {
 			<ul class="legend-products">
 				for _, item := range items {
 					<li class="legend-product">
-						<span class="product-name">{ item.Name }</span>
+						<span class="product-name">
+							<a
+								href={ templ.SafeURL("/item/" + item.ID.String() + "?from=map") }
+								hx-get={ "/item/" + item.ID.String() + "?from=map" }
+								hx-target="#main-content"
+								hx-push-url="true"
+								hx-swap="innerHTML"
+							>
+								{ item.Name }
+							</a>
+						</span>
 						<span class="product-price">{ fmt.Sprintf("$%.2f", item.Price) }</span>
 					</li>
 				}

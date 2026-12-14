@@ -43,9 +43,8 @@ func (h *Handler) ScanResult(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) CartAdd(w http.ResponseWriter, r *http.Request) {
-	session := auth.GetSession(r.Context())
+	session := auth.RequireUser(w, r)
 	if session == nil {
-		http.Error(w, "Not authenticated", http.StatusUnauthorized)
 		return
 	}
 
@@ -66,9 +65,8 @@ func (h *Handler) CartAdd(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) CartUpdate(w http.ResponseWriter, r *http.Request) {
-	session := auth.GetSession(r.Context())
+	session := auth.RequireUser(w, r)
 	if session == nil {
-		http.Error(w, "Not authenticated", http.StatusUnauthorized)
 		return
 	}
 
@@ -109,9 +107,8 @@ func (h *Handler) CartUpdate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) CartRemove(w http.ResponseWriter, r *http.Request) {
-	session := auth.GetSession(r.Context())
+	session := auth.RequireUser(w, r)
 	if session == nil {
-		http.Error(w, "Not authenticated", http.StatusUnauthorized)
 		return
 	}
 
@@ -130,9 +127,8 @@ func (h *Handler) CartRemove(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) CartClear(w http.ResponseWriter, r *http.Request) {
-	session := auth.GetSession(r.Context())
+	session := auth.RequireUser(w, r)
 	if session == nil {
-		http.Error(w, "Not authenticated", http.StatusUnauthorized)
 		return
 	}
 

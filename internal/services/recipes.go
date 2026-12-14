@@ -91,6 +91,15 @@ func (s *RecipesService) GetByID(ctx context.Context, id uuid.UUID) (*RecipeWith
 	return &r, nil
 }
 
+// GetByItemID returns the recipe whose item is itemID, or pgx.ErrNoRows.
+func (s *RecipesService) GetByItemID(ctx context.Context, itemID uuid.UUID) (*RecipeWithDetails, error) {
+	var recipeID uuid.UUID
+	if err := s.pool.QueryRow(ctx, `SELECT id FROM recipes WHERE item_id = $1`, itemID).Scan(&recipeID); err != nil {
+		return nil, err
+	}
+	return s.GetByID(ctx, recipeID)
+}
+
 func (s *RecipesService) getIngredients(ctx context.Context, recipeID uuid.UUID) ([]models.Item, float64, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT i.id, i.barcode, i.name, i.category, i.image_link, i.price, i.promo, i.stock, i.is_recipe, i.created_at, i.updated_at
