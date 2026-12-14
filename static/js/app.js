@@ -40,6 +40,16 @@ function createToastContainer() {
   return container;
 }
 
+// Copy data-cols / data-rows attributes into CSS variables so grids render.
+function applyGridVars(root = document) {
+  root.querySelectorAll('[data-cols][data-rows]').forEach((el) => {
+    el.style.setProperty('--cols', el.dataset.cols);
+    el.style.setProperty('--rows', el.dataset.rows);
+  });
+}
+
+document.addEventListener('DOMContentLoaded', () => applyGridVars());
+
 // HTMX event handlers
 document.body.addEventListener('htmx:beforeSwap', (event) => {
   // Handle loading states
@@ -48,6 +58,7 @@ document.body.addEventListener('htmx:beforeSwap', (event) => {
 
 document.body.addEventListener('htmx:afterSwap', (event) => {
   event.detail.target.classList.remove('htmx-loading');
+  applyGridVars(event.detail.target);
 });
 
 // Handle HTMX errors

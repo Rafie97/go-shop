@@ -2,7 +2,7 @@
 
 - 00 — done
 - 01 — done
-- 02 — todo
+- 02 — done
 - 03 — todo
 - 04 — todo
 - 05 — todo
@@ -49,4 +49,34 @@ Verified in the terminal:
 
 Manual checks outstanding:
 - Scanning a real barcode on `/scan` (camera flow in a browser) still shows the item and the Add to Cart button.
+
+## Plan 02 — Responsive CSS foundation (done)
+
+Files changed:
+- static/css/app.css — added spacing/type/layout variables; widened `.page` to `--content-max`; centred/capped the tab bar; converted layout sizes to the new variables; made card grids adaptive; fixed and capped `.map-grid`; added the 64rem cart/scan layouts and the moved Connect page styles.
+- static/css/admin.css — fluid sidebar width; under 1024px the edit/recipe panels now stack instead of disappearing; under 768px the sidebar becomes a horizontal scrollable top bar.
+- static/js/app.js — added `applyGridVars` on DOMContentLoaded and from the existing `htmx:afterSwap` listener.
+- templates/pages/connect.templ — removed the `<style>` block.
+- templates/layouts/base.templ — loads `/static/js/app.js` (deferred) in both customer and admin layouts.
+- docs/plans/STATUS.md — this file.
+
+Deviations:
+- `app.js` was not referenced by any layout before this plan; it is now loaded (with `defer`, because it attaches listeners to `document.body`) in both `Base` and `BaseAdmin`. Without this, the grid variables and toast trigger would never run.
+- Under 768px the admin sidebar keeps every link visible (logo, nav and QR footer); the footer loses its padding/border and everything scrolls sideways.
+- `.map-cell` font size now uses `var(--text-xs)`; the existing `--tab-height`/`--header-height` pixel variables were left as-is (the plan keeps the existing tab-bar properties).
+
+Verified in the terminal:
+- All pages (`/scan`, `/promo`, `/map`, `/cart`, `/account`, `/connect`, `/admin`, `/admin/inventory`, `/admin/recipes`, `/admin/map`) return 200.
+- `/map` renders `data-cols`/`data-rows` and loads the deferred `app.js`.
+- Cart markup keeps `.cart-items` and `.cart-summary` as direct children of `#cart-content`.
+- `/connect` no longer contains a `<style>` block.
+- app.css contains the variables, adaptive promo grid, 64rem media query, Connect section and touch-target rule.
+- admin.css no longer hides the sidebar or edit/recipe panels and uses the clamped sidebar width.
+
+Manual checks outstanding (browser):
+- Check `/scan`, `/promo`, `/map`, `/cart`, `/account`, `/connect`, `/admin`, `/admin/inventory`, `/admin/recipes`, `/admin/map` at 320px, 768px and 1280px wide: no whole-page sideways scrolling, no text overflow, buttons at least 44px tall.
+- `/map` shows the correct number of columns with square cells.
+- `/promo` at 1280px shows more than two columns.
+- `/cart` at 1280px with items shows the summary to the right of the list.
+- At 375px the admin portal shows navigation links and clicking an item in `/admin/inventory` shows its edit form.
 
