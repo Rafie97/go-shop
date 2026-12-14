@@ -103,6 +103,83 @@ func runMigrationStatements(pool *pgxpool.Pool) error {
 			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 			updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 		)`,
+		`CREATE TABLE IF NOT EXISTS price_history (
+			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+			item_id UUID NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+			price DECIMAL(10, 2) NOT NULL,
+			recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		)`,
+		`CREATE TABLE IF NOT EXISTS reviews (
+			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+			item_id UUID NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+			reviewer_id UUID,
+			reviewer_name VARCHAR(255),
+			review_text TEXT,
+			rating INTEGER CHECK (rating >= 1 AND rating <= 5),
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		)`,
+		`CREATE TABLE IF NOT EXISTS wishlists (
+			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+			user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+			name VARCHAR(255) NOT NULL DEFAULT 'My Wishlist',
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		)`,
+		`CREATE TABLE IF NOT EXISTS wishlist_items (
+			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+			wishlist_id UUID NOT NULL REFERENCES wishlists(id) ON DELETE CASCADE,
+			item_id UUID NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			UNIQUE(wishlist_id, item_id)
+		)`,
+		`CREATE TABLE IF NOT EXISTS receipts (
+			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+			user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+			amount DECIMAL(10, 2) NOT NULL,
+			paid_full_amount BOOLEAN NOT NULL DEFAULT TRUE,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		)`,
+		`CREATE TABLE IF NOT EXISTS receipt_items (
+			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+			receipt_id UUID NOT NULL REFERENCES receipts(id) ON DELETE CASCADE,
+			item_id UUID NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+			quantity INTEGER NOT NULL DEFAULT 1,
+			price_at_purchase DECIMAL(10, 2) NOT NULL,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		)`,
+		`CREATE TABLE IF NOT EXISTS aisle_products (
+			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+			aisle_id UUID NOT NULL REFERENCES aisles(id) ON DELETE CASCADE,
+			item_id UUID NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			UNIQUE(aisle_id, item_id)
+		)`,
+		`CREATE TABLE IF NOT EXISTS recipes (
+			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+			item_id UUID UNIQUE NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+			feeds INTEGER NOT NULL DEFAULT 1,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		)`,
+		`CREATE TABLE IF NOT EXISTS recipe_ingredients (
+			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+			recipe_id UUID NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+			ingredient_item_id UUID NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+			quantity DECIMAL(10, 2) NOT NULL DEFAULT 1,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			UNIQUE(recipe_id, ingredient_item_id)
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_items_barcode ON items(barcode)`,
+		`CREATE INDEX IF NOT EXISTS idx_items_promo ON items(promo) WHERE promo = TRUE`,
+		`CREATE INDEX IF NOT EXISTS idx_items_category ON items(category)`,
+		`CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions(token)`,
+		`CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at)`,
+		`CREATE INDEX IF NOT EXISTS idx_cart_items_user ON cart_items(user_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_price_history_item ON price_history(item_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_reviews_item ON reviews(item_id)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_reviews_item_reviewer ON reviews(item_id, reviewer_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_wishlists_user ON wishlists(user_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_receipts_user ON receipts(user_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_aisle_products_item ON aisle_products(item_id)`,
 	}
 
 	for _, stmt := range statements {
