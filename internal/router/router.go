@@ -1,12 +1,40 @@
 package router
 
 import (
+	"context"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/rafa/go-shop/internal/handlers"
 )
+
+// setupCheckMiddleware redirects to /setup if setup is incomplete
+func setupCheckMiddleware(pool interface{ QueryRow(context.Context, string, ...any) interface{ Scan(...any) error } }) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// Skip setup check for certain paths
+			if strings.HasPrefix(r.URL.Path, "/setup") ||
+				strings.HasPrefix(r.URL.Path, "/static") ||
+				strings.HasPrefix(r.URL.Path, "/api") {
+				next.ServeHTTP(w, r)
+				return
+			}
+
+			// Check if setup is complete
+			var count int
+			err := pool.QueryRow(r.Context(), `SELECT COUNT(*) FROM users WHERE role = 'admin'`).Scan(&count)
+			if err != nil || count == 0 {
+				// Setup incomplete, redirect unless already on setup page
+				http.Redirect(w, r, "/setup", http.StatusSeeOther)
+				return
+			}
+
+			next.ServeHTTP(w, r)
+		})
+	}
+}                             
 
 func New(h *handlers.Handlers) http.Handler {
 	r := chi.NewRouter()

@@ -31,7 +31,7 @@ func main() {
 
 	svc := services.New(pool)
 	h := handlers.New(svc, cfg, pool)
-	r := router.New(h)
+	r := router.New(h, pool)
 
 	srv := &http.Server{
 		Addr:         cfg.ListenAddr,
