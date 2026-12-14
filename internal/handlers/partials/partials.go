@@ -324,6 +324,23 @@ func (h *Handler) WishlistCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Check the optional item before creating the list, so a bad item_id
+	// doesn't leave an empty list behind.
+	itemValue := r.FormValue("item_id")
+	var itemID uuid.UUID
+	if itemValue != "" {
+		parsed, err := uuid.Parse(itemValue)
+		if err != nil {
+			http.Error(w, "Invalid item ID", http.StatusBadRequest)
+			return
+		}
+		if _, err := h.Services.Items.GetByID(r.Context(), parsed); err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		itemID = parsed
+	}
+
 	list, err := h.Services.Wishlists.Create(r.Context(), session.UserID, r.FormValue("name"))
 	if err != nil {
 		if errors.Is(err, services.ErrInvalidWishlistName) {
@@ -335,16 +352,9 @@ func (h *Handler) WishlistCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	itemValue := r.FormValue("item_id")
 	if itemValue == "" {
 		w.Header().Set("HX-Redirect", "/account/wishlists/"+list.ID.String())
 		w.WriteHeader(http.StatusOK)
-		return
-	}
-
-	itemID, err := uuid.Parse(itemValue)
-	if err != nil {
-		http.Error(w, "Invalid item ID", http.StatusBadRequest)
 		return
 	}
 
@@ -364,7 +374,7 @@ func (h *Handler) WishlistCreate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.toast(w, "Added to "+list.Name, "success")
-	pages.WishlistPicker(itemValue, lists).Render(r.Context(), w)
+	pages.WishlistPicker(itemID.String(), lists).Render(r.Context(), w)
 }
 
 func (h *Handler) WishlistRename(w http.ResponseWriter, r *http.Request) {

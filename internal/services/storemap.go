@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -164,6 +165,9 @@ func (s *StoreMapService) SaveMap(ctx context.Context, input SaveMapInput) error
 	return tx.Commit(ctx)
 }
 
+// likeEscaper escapes LIKE wildcards so a search for "50%" matches literally.
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
 type ProductLocation struct {
 	Item models.Item
 	X    int
@@ -183,7 +187,7 @@ func (s *StoreMapService) SearchProducts(ctx context.Context, storeMapID uuid.UU
 		WHERE a.store_map_id = $1 AND i.name ILIKE '%' || $2 || '%'
 		ORDER BY i.name
 		LIMIT 20
-	`, storeMapID, query)
+	`, storeMapID, likeEscaper.Replace(query))
 	if err != nil {
 		return nil, err
 	}

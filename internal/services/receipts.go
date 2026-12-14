@@ -44,7 +44,8 @@ type Receipt struct {
 }
 
 // Checkout turns the user's cart into a receipt and empties the cart.
-// Returns ErrEmptyCart if the cart has no items.
+// Returns ErrEmptyCart if the cart has no items. The cart rows are locked,
+// so a double-submitted checkout can't create two receipts.
 func (s *ReceiptsService) Checkout(ctx context.Context, userID uuid.UUID) (*Receipt, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -58,6 +59,7 @@ func (s *ReceiptsService) Checkout(ctx context.Context, userID uuid.UUID) (*Rece
 		JOIN items i ON i.id = ci.item_id
 		WHERE ci.user_id = $1
 		ORDER BY ci.created_at
+		FOR UPDATE OF ci
 	`, userID)
 	if err != nil {
 		return nil, err
