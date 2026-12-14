@@ -1,0 +1,95 @@
+package pages
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/rafa/go-shop/internal/services"
+)
+
+templ ReviewsSection(itemID string, summary *services.ReviewSummary, signedIn bool, formError string) {
+	<div class="reviews-section">
+		<h2>Reviews</h2>
+
+		if summary == nil || summary.Count == 0 {
+			<p class="muted">No reviews yet</p>
+		} else {
+			<p class="reviews-summary">{ fmt.Sprintf("%.1f / 5 (%d)", summary.Average, summary.Count) }</p>
+		}
+
+		if summary != nil && len(summary.Reviews) > 0 {
+			<ul class="review-list">
+				for _, review := range summary.Reviews {
+					<li class="review">
+						<div class="review-header">
+							<span class="review-author">
+								if review.ReviewerName != "" {
+									{ review.ReviewerName }
+								} else {
+									Anonymous
+								}
+							</span>
+							if review.VerifiedPurchase {
+								<span class="verified-purchase">✓ Verified purchase</span>
+							}
+							<span class="review-rating">{ strings.Repeat("★", review.Rating) }</span>
+							<span class="review-date">{ review.CreatedAt.Format("Jan 2, 2006") }</span>
+						</div>
+						if review.ReviewText != "" {
+							<p class="review-text">{ review.ReviewText }</p>
+						}
+					</li>
+				}
+			</ul>
+		}
+
+		if signedIn {
+			<form
+				class="review-form"
+				hx-post={ "/partials/item/" + itemID + "/reviews" }
+				hx-target="#item-reviews"
+				hx-swap="innerHTML"
+			>
+				<fieldset class="rating-options">
+					<legend>Rating</legend>
+					for i := 1; i <= 5; i++ {
+						<label class="rating-option">
+							<input
+								type="radio"
+								name="rating"
+								value={ fmt.Sprint(i) }
+								if summary != nil && summary.Mine != nil && summary.Mine.Rating == i {
+									checked
+								}
+							/>
+							<span>{ fmt.Sprint(i) }</span>
+						</label>
+					}
+				</fieldset>
+
+				<textarea name="text" class="form-textarea" rows="4" placeholder="Share your thoughts">{ mineText(summary) }</textarea>
+
+				if formError != "" {
+					<p class="form-error">{ formError }</p>
+				}
+
+				<button type="submit" class="btn btn-primary">
+					if summary != nil && summary.Mine != nil {
+						Update review
+					} else {
+						Save review
+					}
+				</button>
+			</form>
+		} else {
+			<a href="/login" class="review-signin">Sign in to write a review</a>
+		}
+	</div>
+}
+
+func mineText(summary *services.ReviewSummary) string {
+	if summary != nil && summary.Mine != nil {
+		return summary.Mine.ReviewText
+	}
+	return ""
+}

@@ -1,0 +1,146 @@
+package pages
+
+import (
+	"fmt"
+
+	"github.com/rafa/go-shop/internal/services"
+	"github.com/rafa/go-shop/templates/layouts"
+)
+
+templ ReceiptsPage(receipts []services.Receipt) {
+	@layouts.AppPage("Receipts", "account") {
+		@ReceiptsContent(receipts)
+	}
+}
+
+templ ReceiptsContent(receipts []services.Receipt) {
+	<div class="receipts-page">
+		<a
+			href="/account"
+			class="back-link"
+			hx-get="/account"
+			hx-target="#main-content"
+			hx-push-url="true"
+			hx-swap="innerHTML"
+		>
+			Back
+		</a>
+
+		<h1>Receipts</h1>
+
+		if len(receipts) == 0 {
+			<div class="empty-state">
+				<p class="empty-message">No receipts yet</p>
+				<a
+					href="/promo"
+					class="btn btn-primary"
+					hx-get="/promo"
+					hx-target="#main-content"
+					hx-push-url="true"
+					hx-swap="innerHTML"
+				>
+					Start shopping
+				</a>
+			</div>
+		} else {
+			<ul class="receipt-list">
+				for _, receipt := range receipts {
+					<li class="receipt-row">
+						<a
+							href={ templ.SafeURL("/account/receipts/" + receipt.ID.String()) }
+							hx-get={ "/account/receipts/" + receipt.ID.String() }
+							hx-target="#main-content"
+							hx-push-url="true"
+							hx-swap="innerHTML"
+						>
+							<span class="receipt-date">{ receipt.CreatedAt.Format("Jan 2, 2006") }</span>
+							<span class="receipt-count">{ fmt.Sprintf("%d items", receipt.ItemCount) }</span>
+							<span class="receipt-amount">{ fmt.Sprintf("$%.2f", receipt.Amount) }</span>
+						</a>
+					</li>
+				}
+			</ul>
+		}
+	</div>
+}
+
+templ ReceiptPage(receipt *services.Receipt) {
+	@layouts.AppPage("Receipt", "account") {
+		@ReceiptContent(receipt)
+	}
+}
+
+templ ReceiptContent(receipt *services.Receipt) {
+	<div class="receipt-page">
+		<a
+			href="/account/receipts"
+			class="back-link"
+			hx-get="/account/receipts"
+			hx-target="#main-content"
+			hx-push-url="true"
+			hx-swap="innerHTML"
+		>
+			Back
+		</a>
+
+		<h1>Receipt</h1>
+		<p class="receipt-date">{ receipt.CreatedAt.Format("Jan 2, 2006") }</p>
+
+		<ul class="receipt-lines">
+			for _, line := range receipt.Lines {
+				<li class="receipt-line">
+					<div class="receipt-line-image">
+						<a
+							href={ templ.SafeURL("/item/" + line.ItemID.String() + "?from=account") }
+							hx-get={ "/item/" + line.ItemID.String() + "?from=account" }
+							hx-target="#main-content"
+							hx-push-url="true"
+							hx-swap="innerHTML"
+						>
+							if line.ImageLink != "" {
+								<img src={ line.ImageLink } alt={ line.Name } loading="lazy"/>
+							} else {
+								<div class="receipt-line-placeholder"></div>
+							}
+						</a>
+					</div>
+					<div class="receipt-line-info">
+						<a
+							href={ templ.SafeURL("/item/" + line.ItemID.String() + "?from=account") }
+							hx-get={ "/item/" + line.ItemID.String() + "?from=account" }
+							hx-target="#main-content"
+							hx-push-url="true"
+							hx-swap="innerHTML"
+						>
+							{ line.Name }
+						</a>
+						<span class="receipt-line-qty">{ fmt.Sprintf("%d × $%.2f", line.Quantity, line.PriceAtPurchase) }</span>
+					</div>
+					<span class="receipt-line-total">{ fmt.Sprintf("$%.2f", line.PriceAtPurchase*float64(line.Quantity)) }</span>
+				</li>
+			}
+		</ul>
+
+		<div class="cart-summary receipt-summary">
+			<div class="summary-row">
+				<span>Subtotal</span>
+				<span>{ fmt.Sprintf("$%.2f", receipt.Subtotal) }</span>
+			</div>
+			<div class="summary-row">
+				<span>Tax (8.25%)</span>
+				<span>{ fmt.Sprintf("$%.2f", receipt.Tax) }</span>
+			</div>
+			<div class="summary-row summary-total">
+				<span>Total</span>
+				<span>{ fmt.Sprintf("$%.2f", receipt.Amount) }</span>
+			</div>
+		</div>
+
+		<button
+			class="btn btn-primary btn-lg btn-block"
+			hx-post={ "/partials/receipts/" + receipt.ID.String() + "/buy-again" }
+		>
+			Buy again
+		</button>
+	</div>
+}

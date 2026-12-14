@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"database/sql"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -157,6 +158,9 @@ func (s *ItemsService) Create(ctx context.Context, input CreateItemInput) (*mode
 	if err != nil {
 		return nil, err
 	}
+	if err := s.recordPrice(ctx, item.ID, item.Price); err != nil {
+		return nil, err
+	}
 	return &item, nil
 }
 
@@ -193,7 +197,62 @@ func (s *ItemsService) Update(ctx context.Context, id uuid.UUID, input UpdateIte
 	if err != nil {
 		return nil, err
 	}
+	if err := s.recordPrice(ctx, item.ID, item.Price); err != nil {
+		return nil, err
+	}
 	return &item, nil
+}
+
+// recordPrice stores price for itemID unless it equals the latest recorded price.
+func (s *ItemsService) recordPrice(ctx context.Context, itemID uuid.UUID, price float64) error {
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO price_history (item_id, price)
+		SELECT $1, $2
+		WHERE NOT EXISTS (
+			SELECT 1 FROM (
+				SELECT price FROM price_history
+				WHERE item_id = $1
+				ORDER BY recorded_at DESC
+				LIMIT 1
+			) latest
+			WHERE latest.price = $2
+		)
+	`, itemID, price)
+	return err
+}
+
+type PricePoint struct {
+	Price      float64
+	RecordedAt time.Time
+}
+
+// PriceHistory returns up to the last 40 prices for itemID, oldest first.
+func (s *ItemsService) PriceHistory(ctx context.Context, itemID uuid.UUID) ([]PricePoint, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT price, recorded_at FROM price_history
+		WHERE item_id = $1
+		ORDER BY recorded_at DESC
+		LIMIT 40
+	`, itemID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var points []PricePoint
+	for rows.Next() {
+		var point PricePoint
+		if err := rows.Scan(&point.Price, &point.RecordedAt); err != nil {
+			return nil, err
+		}
+		points = append(points, point)
+	}
+
+	for i, j := 0, len(points)-1; i < j; i, j = i+1, j-1 {
+		points[i], points[j] = points[j], points[i]
+	}
+
+	return points, nil
 }
 
 func (s *ItemsService) Delete(ctx context.Context, id uuid.UUID) error {

@@ -2,9 +2,14 @@ package pages
 
 import (
 	"encoding/base64"
+	"errors"
+	"log"
 	"net/http"
 	"strconv"
 
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/rafa/go-shop/internal/auth"
 	"github.com/rafa/go-shop/internal/config"
 	"github.com/rafa/go-shop/internal/models"
@@ -46,11 +51,50 @@ func (h *Handler) Promo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	recipeDetails, err := h.Services.Recipes.GetAll(r.Context())
+	if err != nil {
+		log.Printf("loading recipes for promo: %v", err)
+	}
+	recipes := promoRecipes(recipeDetails)
+
 	if r.Header.Get("HX-Request") == "true" {
-		pages.PromoContent(items).Render(r.Context(), w)
+		pages.PromoContent(items, recipes).Render(r.Context(), w)
 		return
 	}
-	pages.Promo(items).Render(r.Context(), w)
+	pages.Promo(items, recipes).Render(r.Context(), w)
+}
+
+func promoRecipes(details []services.RecipeWithDetails) []pages.RecipeWithIngredients {
+	var recipes []pages.RecipeWithIngredients
+	for _, detail := range details {
+		recipes = append(recipes, pages.RecipeWithIngredients{
+			Recipe:      detail.Recipe,
+			Ingredients: detail.Ingredients,
+			TotalCost:   detail.TotalCost,
+		})
+	}
+	return recipes
+}
+
+func (h *Handler) AllItems(w http.ResponseWriter, r *http.Request) {
+	items, err := h.Services.Items.GetAll(r.Context())
+	if err != nil {
+		http.Error(w, "Failed to load items", http.StatusInternalServerError)
+		return
+	}
+
+	var filtered []models.Item
+	for _, item := range items {
+		if !item.IsRecipe {
+			filtered = append(filtered, item)
+		}
+	}
+
+	if r.Header.Get("HX-Request") == "true" {
+		pages.AllItemsContent(filtered).Render(r.Context(), w)
+		return
+	}
+	pages.AllItemsPage(filtered).Render(r.Context(), w)
 }
 
 func (h *Handler) Map(w http.ResponseWriter, r *http.Request) {
@@ -85,6 +129,149 @@ func (h *Handler) Cart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pages.Cart(summary).Render(r.Context(), w)
+}
+
+func (h *Handler) Item(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+
+	item, err := h.Services.Items.GetByID(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			http.NotFound(w, r)
+			return
+		}
+		http.Error(w, "Failed to load item", http.StatusInternalServerError)
+		return
+	}
+
+	activeTab := ""
+	switch r.URL.Query().Get("from") {
+	case "scan", "promo", "map", "cart", "account":
+		activeTab = r.URL.Query().Get("from")
+	}
+
+	data := pages.ItemPageData{
+		Item:      *item,
+		ActiveTab: activeTab,
+	}
+
+	if item.IsRecipe {
+		recipe, err := h.Services.Recipes.GetByItemID(r.Context(), id)
+		if err == nil {
+			data.Ingredients = recipe.Ingredients
+			data.Feeds = recipe.Recipe.Feeds
+			data.RecipeTotal = recipe.TotalCost
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			http.Error(w, "Failed to load recipe", http.StatusInternalServerError)
+			return
+		}
+	}
+
+	if r.Header.Get("HX-Request") == "true" {
+		pages.ItemContent(data).Render(r.Context(), w)
+		return
+	}
+	pages.ItemPage(data).Render(r.Context(), w)
+}
+
+func (h *Handler) Wishlists(w http.ResponseWriter, r *http.Request) {
+	session := auth.RequireUser(w, r)
+	if session == nil {
+		return
+	}
+
+	lists, err := h.Services.Wishlists.ListForUser(r.Context(), session.UserID)
+	if err != nil {
+		http.Error(w, "Failed to load wishlists", http.StatusInternalServerError)
+		return
+	}
+
+	if r.Header.Get("HX-Request") == "true" {
+		pages.WishlistsContent(lists).Render(r.Context(), w)
+		return
+	}
+	pages.WishlistsPage(lists).Render(r.Context(), w)
+}
+
+func (h *Handler) Wishlist(w http.ResponseWriter, r *http.Request) {
+	session := auth.RequireUser(w, r)
+	if session == nil {
+		return
+	}
+
+	wishlistID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+
+	detail, err := h.Services.Wishlists.Get(r.Context(), session.UserID, wishlistID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			http.NotFound(w, r)
+			return
+		}
+		http.Error(w, "Failed to load wishlist", http.StatusInternalServerError)
+		return
+	}
+
+	if r.Header.Get("HX-Request") == "true" {
+		pages.WishlistContent(detail).Render(r.Context(), w)
+		return
+	}
+	pages.WishlistPage(detail).Render(r.Context(), w)
+}
+
+func (h *Handler) Receipts(w http.ResponseWriter, r *http.Request) {
+	session := auth.RequireUser(w, r)
+	if session == nil {
+		return
+	}
+
+	receipts, err := h.Services.Receipts.ListForUser(r.Context(), session.UserID)
+	if err != nil {
+		http.Error(w, "Failed to load receipts", http.StatusInternalServerError)
+		return
+	}
+
+	if r.Header.Get("HX-Request") == "true" {
+		pages.ReceiptsContent(receipts).Render(r.Context(), w)
+		return
+	}
+	pages.ReceiptsPage(receipts).Render(r.Context(), w)
+}
+
+func (h *Handler) Receipt(w http.ResponseWriter, r *http.Request) {
+	session := auth.RequireUser(w, r)
+	if session == nil {
+		return
+	}
+
+	receiptID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+
+	receipt, err := h.Services.Receipts.Get(r.Context(), session.UserID, receiptID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			http.NotFound(w, r)
+			return
+		}
+		http.Error(w, "Failed to load receipt", http.StatusInternalServerError)
+		return
+	}
+
+	if r.Header.Get("HX-Request") == "true" {
+		pages.ReceiptContent(receipt).Render(r.Context(), w)
+		return
+	}
+	pages.ReceiptPage(receipt).Render(r.Context(), w)
 }
 
 func (h *Handler) Account(w http.ResponseWriter, r *http.Request) {
@@ -200,6 +387,7 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		Value:    session.Token,
 		Path:     "/",
 		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
 		Secure:   !h.Config.IsDevelopment,
 		MaxAge:   int(h.Config.SessionExpiry.Seconds()),
 	})
@@ -250,6 +438,7 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 		Value:    session.Token,
 		Path:     "/",
 		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
 		Secure:   !h.Config.IsDevelopment,
 		MaxAge:   int(h.Config.SessionExpiry.Seconds()),
 	})
@@ -267,6 +456,7 @@ func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 		Value:    "",
 		Path:     "/",
 		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
 		MaxAge:   -1,
 	})
 

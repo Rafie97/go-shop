@@ -1,0 +1,101 @@
+package pages
+
+import (
+	"fmt"
+	"strings"
+	"time"
+)
+
+type PricePoint struct {
+	Price      float64
+	RecordedAt time.Time
+}
+
+templ PriceChart(points []PricePoint) {
+	if len(points) < 2 {
+		<p class="muted">Not enough price history yet.</p>
+	} else {
+		<h2>Price history</h2>
+		<svg
+			viewBox="0 0 300 100"
+			preserveAspectRatio="none"
+			width="100%"
+			class="price-chart"
+			role="img"
+			aria-label={ chartLabel(points) }
+		>
+			<polyline
+				fill="none"
+				stroke="currentColor"
+				vector-effect="non-scaling-stroke"
+				points={ chartPoints(points) }
+			></polyline>
+		</svg>
+		<div class="price-chart-stats">
+			<span>Low: { fmt.Sprintf("$%.2f", lowestPrice(points)) }</span>
+			<span>High: { fmt.Sprintf("$%.2f", highestPrice(points)) }</span>
+			<span>Current: { fmt.Sprintf("$%.2f", currentPrice(points)) }</span>
+		</div>
+	}
+}
+
+func chartPoints(points []PricePoint) string {
+	var b strings.Builder
+	low := lowestPrice(points)
+	high := highestPrice(points)
+	for i, point := range points {
+		if i > 0 {
+			b.WriteString(" ")
+		}
+		x := 0.0
+		if len(points) > 1 {
+			x = 300.0 * float64(i) / float64(len(points)-1)
+		}
+		y := 50.0
+		if high != low {
+			y = 5 + (high-point.Price)/(high-low)*90
+		}
+		fmt.Fprintf(&b, "%.1f,%.1f", x, y)
+	}
+	return b.String()
+}
+
+func chartLabel(points []PricePoint) string {
+	if len(points) == 0 {
+		return "Price history"
+	}
+	return fmt.Sprintf("Price from $%.2f to $%.2f", points[0].Price, points[len(points)-1].Price)
+}
+
+func lowestPrice(points []PricePoint) float64 {
+	if len(points) == 0 {
+		return 0
+	}
+	low := points[0].Price
+	for _, point := range points[1:] {
+		if point.Price < low {
+			low = point.Price
+		}
+	}
+	return low
+}
+
+func highestPrice(points []PricePoint) float64 {
+	if len(points) == 0 {
+		return 0
+	}
+	high := points[0].Price
+	for _, point := range points[1:] {
+		if point.Price > high {
+			high = point.Price
+		}
+	}
+	return high
+}
+
+func currentPrice(points []PricePoint) float64 {
+	if len(points) == 0 {
+		return 0
+	}
+	return points[len(points)-1].Price
+}

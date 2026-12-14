@@ -40,6 +40,16 @@ function createToastContainer() {
   return container;
 }
 
+// Copy data-cols / data-rows attributes into CSS variables so grids render.
+function applyGridVars(root = document) {
+  root.querySelectorAll('[data-cols][data-rows]').forEach((el) => {
+    el.style.setProperty('--cols', el.dataset.cols);
+    el.style.setProperty('--rows', el.dataset.rows);
+  });
+}
+
+document.addEventListener('DOMContentLoaded', () => applyGridVars());
+
 // HTMX event handlers
 document.body.addEventListener('htmx:beforeSwap', (event) => {
   // Handle loading states
@@ -48,6 +58,24 @@ document.body.addEventListener('htmx:beforeSwap', (event) => {
 
 document.body.addEventListener('htmx:afterSwap', (event) => {
   event.detail.target.classList.remove('htmx-loading');
+  applyGridVars(event.detail.target);
+
+  if (event.detail.target.id === 'map-search-results') {
+    document.querySelectorAll('.map-cell.highlight').forEach((cell) => {
+      cell.classList.remove('highlight');
+    });
+
+    const holder = event.detail.target.querySelector('[data-highlight]');
+    if (holder && holder.dataset.highlight) {
+      holder.dataset.highlight.split(';').forEach((pair) => {
+        const [x, y] = pair.split(',');
+        const cell = document.querySelector(`.map-cell[data-x="${x}"][data-y="${y}"]`);
+        if (cell) {
+          cell.classList.add('highlight');
+        }
+      });
+    }
+  }
 });
 
 // Handle HTMX errors

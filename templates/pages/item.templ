@@ -1,0 +1,113 @@
+package pages
+
+import (
+	"fmt"
+	"github.com/rafa/go-shop/internal/models"
+	"github.com/rafa/go-shop/templates/components"
+	"github.com/rafa/go-shop/templates/layouts"
+)
+
+type ItemPageData struct {
+	Item        models.Item
+	ActiveTab   string        // tab to highlight: "scan", "promo", "map", "cart", "account" or ""
+	Ingredients []models.Item // recipes only
+	Feeds       int           // recipes only; 0 means not a recipe
+	RecipeTotal float64       // recipes only: total cost of the ingredients
+}
+
+templ ItemPage(data ItemPageData) {
+	@layouts.AppPage(data.Item.Name, data.ActiveTab) {
+		@ItemContent(data)
+	}
+}
+
+templ ItemContent(data ItemPageData) {
+	<div class="item-page">
+		<a href="javascript:history.back()" class="back-link">Back</a>
+
+		<div class="item-detail">
+			<div class="item-media">
+				if data.Item.ImageLink.Valid && data.Item.ImageLink.String != "" {
+					<img src={ data.Item.ImageLink.String } alt={ data.Item.Name }/>
+				} else {
+					<div class="item-placeholder"></div>
+				}
+			</div>
+
+			<div class="item-info">
+				<h1>{ data.Item.Name }</h1>
+				if data.Item.Category.Valid {
+					<span class="item-category">{ data.Item.Category.String }</span>
+				}
+				<span class="item-price">{ fmt.Sprintf("$%.2f", data.Item.Price) }</span>
+				if data.Item.Promo {
+					@components.Badge("ON SALE", "promo")
+				}
+				if data.Feeds > 0 {
+					<span class="item-feeds">Feeds { fmt.Sprint(data.Feeds) }</span>
+				}
+				<button
+					class="btn btn-primary btn-block"
+					hx-post={ "/partials/cart/add?item_id=" + data.Item.ID.String() }
+					hx-swap="none"
+				>
+					Add to Cart
+				</button>
+			</div>
+		</div>
+
+		if data.Feeds > 0 {
+			<section class="item-section">
+				<h2>Ingredients</h2>
+				if len(data.Ingredients) == 0 {
+					<p class="text-muted">No ingredients listed.</p>
+				} else {
+					<ul class="ingredient-list">
+						for _, ing := range data.Ingredients {
+							<li class="ingredient-row">
+								<a
+									href={ templ.SafeURL(itemURL(ing.ID.String(), data.ActiveTab)) }
+									hx-get={ itemURL(ing.ID.String(), data.ActiveTab) }
+									hx-target="#main-content"
+									hx-push-url="true"
+									hx-swap="innerHTML"
+								>
+									{ ing.Name }
+								</a>
+								<span class="ingredient-price">{ fmt.Sprintf("$%.2f", ing.Price) }</span>
+							</li>
+						}
+					</ul>
+				}
+				<p class="ingredient-total">Total ingredient cost: { fmt.Sprintf("$%.2f", data.RecipeTotal) }</p>
+			</section>
+		}
+
+		<div id="item-wishlist">
+			@WishlistButton(data.Item.ID.String())
+		</div>
+		if data.Feeds == 0 {
+			<section
+				id="item-price-history"
+				class="item-section"
+				hx-get={ "/partials/item/" + data.Item.ID.String() + "/price-history" }
+				hx-trigger="load"
+				hx-swap="innerHTML"
+			></section>
+		}
+		<section
+			id="item-reviews"
+			class="item-section"
+			hx-get={ "/partials/item/" + data.Item.ID.String() + "/reviews" }
+			hx-trigger="load"
+			hx-swap="innerHTML"
+		></section>
+	</div>
+}
+
+func itemURL(id string, from string) string {
+	if from == "" {
+		return "/item/" + id
+	}
+	return "/item/" + id + "?from=" + from
+}
