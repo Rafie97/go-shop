@@ -44,7 +44,16 @@ templ CartBody(summary *models.CartSummary) {
 
 templ CartEmpty() {
 	@components.EmptyState("Your cart is empty", "🛒") {
-		@components.ButtonLink("Start Shopping", "/promo", "primary")
+		<a
+			href="/promo"
+			class="btn btn-primary"
+			hx-get="/promo"
+			hx-target="#main-content"
+			hx-push-url="true"
+			hx-swap="innerHTML"
+		>
+			Start Shopping
+		</a>
 	}
 }
 

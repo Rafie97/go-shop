@@ -39,8 +39,16 @@ templ AccountContent() {
 	</div>
 }
 
+// accountNavLink navigates inside #main-content so the tab bar stays in place.
 templ accountNavLink(label, href string) {
-	<a href={ templ.SafeURL(href) } class="account-nav-link">
+	<a
+		href={ templ.SafeURL(href) }
+		class="account-nav-link"
+		hx-get={ href }
+		hx-target="#main-content"
+		hx-push-url="true"
+		hx-swap="innerHTML"
+	>
 		{ children... }
 		<span>{ label }</span>
 		<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20">

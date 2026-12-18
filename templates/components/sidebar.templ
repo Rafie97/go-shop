@@ -37,16 +37,12 @@ templ Sidebar(active string, userName string, userRole string) {
 	</aside>
 }
 
+// sidebarLink is a full-page link so the server re-renders the sidebar with
+// the correct active item on every navigation.
 templ sidebarLink(id, label, active string) {
 	<a
 		href={ templ.SafeURL("/admin/" + id) }
 		class={ "sidebar-link", templ.KV("active", id == active) }
-		if id != "dashboard" {
-			hx-get={ "/admin/" + id }
-			hx-target="#admin-content"
-			hx-push-url="true"
-			hx-swap="innerHTML"
-		}
 	>
 		{ children... }
 		<span>{ label }</span>
