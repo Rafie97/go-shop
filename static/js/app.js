@@ -48,7 +48,48 @@ function applyGridVars(root = document) {
   });
 }
 
-document.addEventListener('DOMContentLoaded', () => applyGridVars());
+// Fit the customer store map inside its canvas so the whole map is visible:
+// every cell gets the largest square size that fits both width and height.
+function fitMapGrid() {
+  const grid = document.querySelector('.map-grid');
+  if (!grid) return;
+
+  const container = grid.parentElement;
+  const cols = parseInt(grid.dataset.cols, 10);
+  const rows = parseInt(grid.dataset.rows, 10);
+  if (!container || !cols || !rows) return;
+
+  const gap = 2; // must match the .map-grid gap in app.css
+  const availableWidth = container.clientWidth;
+  const availableHeight = container.clientHeight;
+  if (availableWidth <= 0 || availableHeight <= 0) return;
+
+  const cell = Math.floor(Math.min(
+    (availableWidth - gap * (cols - 1)) / cols,
+    (availableHeight - gap * (rows - 1)) / rows
+  ));
+  grid.style.setProperty('--cell', Math.max(cell, 4) + 'px');
+}
+
+function setupMapGrid() {
+  const grid = document.querySelector('.map-grid');
+  if (!grid) return;
+
+  fitMapGrid();
+
+  const container = grid.parentElement;
+  if (container && 'ResizeObserver' in window && !container.dataset.mapObserved) {
+    container.dataset.mapObserved = 'true';
+    new ResizeObserver(() => fitMapGrid()).observe(container);
+  }
+}
+
+window.addEventListener('resize', fitMapGrid);
+
+document.addEventListener('DOMContentLoaded', () => {
+  applyGridVars();
+  setupMapGrid();
+});
 
 // HTMX event handlers
 document.body.addEventListener('htmx:beforeSwap', (event) => {
@@ -59,6 +100,7 @@ document.body.addEventListener('htmx:beforeSwap', (event) => {
 document.body.addEventListener('htmx:afterSwap', (event) => {
   event.detail.target.classList.remove('htmx-loading');
   applyGridVars(event.detail.target);
+  setupMapGrid();
 
   if (event.detail.target.id === 'map-search-results') {
     document.querySelectorAll('.map-cell.highlight').forEach((cell) => {

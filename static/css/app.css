@@ -637,33 +637,63 @@ img {
 
 /* Map Page */
 .map-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
   padding: var(--space-4);
+  /* Fill the visible screen above the tab bar (first line: fallback for
+     browsers without dvh). */
+  height: calc(100vh - var(--tab-height) - 2 * var(--space-4));
+  height: calc(100dvh - var(--tab-height) - 2 * var(--space-4));
+  min-height: 18rem;
 }
 
+/* The map canvas: takes whatever height the page has left over and centres
+   the map inside it. */
 .map-container {
-  margin-bottom: var(--space-4);
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
 }
 
+/* --cell is set by app.js (fitMapGrid) to the largest square cell that makes
+   the whole map fit the canvas. */
 .map-grid {
   display: grid;
-  grid-template-columns: repeat(var(--cols), 1fr);
-  grid-template-rows: repeat(var(--rows), 1fr);
+  grid-template-columns: repeat(var(--cols), var(--cell, 1.25rem));
+  grid-template-rows: repeat(var(--rows), var(--cell, 1.25rem));
   gap: 2px;
   background: var(--border);
   border-radius: var(--radius);
   overflow: hidden;
-  aspect-ratio: 1;
-  width: min(100%, 48rem);
+  width: max-content;
   margin-inline: auto;
+  flex: 0 0 auto;
 }
 
 .map-cell {
-  aspect-ratio: 1;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: var(--text-xs);
+  min-width: 0;
+  min-height: 0;
+  font-size: min(var(--text-xs), calc(var(--cell, 1.25rem) * 0.55));
   font-weight: 700;
+}
+
+.map-page .map-legend {
+  flex: 0 1 auto;
+  max-height: 35%;
+  overflow-y: auto;
+}
+
+.map-page #map-search-results:not(:empty) {
+  flex: 0 1 auto;
+  max-height: 25%;
+  overflow-y: auto;
 }
 
 .map-cell.floor {
