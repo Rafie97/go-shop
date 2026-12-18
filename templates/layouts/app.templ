@@ -20,3 +20,12 @@ templ AppPage(title string, activeTab string) {
 		</div>
 	}
 }
+
+// PageWrapper is the .page container AppPage uses for full renders. Handlers
+// wrap partial page bodies in it for HTMX swaps so navigation keeps the same
+// padding, max-width and centring as a full page load.
+templ PageWrapper() {
+	<div class="page">
+		{ children... }
+	</div>
+}

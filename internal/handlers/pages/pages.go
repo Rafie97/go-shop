@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -14,6 +15,7 @@ import (
 	"github.com/rafa/go-shop/internal/config"
 	"github.com/rafa/go-shop/internal/models"
 	"github.com/rafa/go-shop/internal/services"
+	"github.com/rafa/go-shop/templates/layouts"
 	"github.com/rafa/go-shop/templates/pages"
 	"github.com/skip2/go-qrcode"
 )
@@ -32,13 +34,20 @@ func New(svc *services.Services, authHandler *auth.Auth, cfg *config.Config) *Ha
 	}
 }
 
+// renderContent wraps a partial page body in the same .page container a full
+// page render uses (see layouts.AppPage), so HTMX navigation keeps identical
+// gutters, max-width and centring instead of a bare, left-aligned fragment.
+func renderContent(w http.ResponseWriter, r *http.Request, body templ.Component) {
+	layouts.PageWrapper().Render(templ.WithChildren(r.Context(), body), w)
+}
+
 func (h *Handler) Home(w http.ResponseWriter, r *http.Request) {
 	pages.Home().Render(r.Context(), w)
 }
 
 func (h *Handler) Scan(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("HX-Request") == "true" {
-		pages.ScanContent().Render(r.Context(), w)
+		renderContent(w, r, pages.ScanContent())
 		return
 	}
 	pages.Scan().Render(r.Context(), w)
@@ -58,7 +67,7 @@ func (h *Handler) Promo(w http.ResponseWriter, r *http.Request) {
 	recipes := promoRecipes(recipeDetails)
 
 	if r.Header.Get("HX-Request") == "true" {
-		pages.PromoContent(items, recipes).Render(r.Context(), w)
+		renderContent(w, r, pages.PromoContent(items, recipes))
 		return
 	}
 	pages.Promo(items, recipes).Render(r.Context(), w)
@@ -91,7 +100,7 @@ func (h *Handler) AllItems(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.Header.Get("HX-Request") == "true" {
-		pages.AllItemsContent(filtered).Render(r.Context(), w)
+		renderContent(w, r, pages.AllItemsContent(filtered))
 		return
 	}
 	pages.AllItemsPage(filtered).Render(r.Context(), w)
@@ -105,7 +114,7 @@ func (h *Handler) Map(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.Header.Get("HX-Request") == "true" {
-		pages.StoreMapContent(mapData).Render(r.Context(), w)
+		renderContent(w, r, pages.StoreMapContent(mapData))
 		return
 	}
 	pages.StoreMap(mapData).Render(r.Context(), w)
@@ -113,7 +122,7 @@ func (h *Handler) Map(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) Cart(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("HX-Request") == "true" {
-		pages.CartContent().Render(r.Context(), w)
+		renderContent(w, r, pages.CartContent())
 		return
 	}
 	pages.Cart().Render(r.Context(), w)
@@ -160,7 +169,7 @@ func (h *Handler) Item(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.Header.Get("HX-Request") == "true" {
-		pages.ItemContent(data).Render(r.Context(), w)
+		renderContent(w, r, pages.ItemContent(data))
 		return
 	}
 	pages.ItemPage(data).Render(r.Context(), w)
@@ -168,7 +177,7 @@ func (h *Handler) Item(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) Wishlists(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("HX-Request") == "true" {
-		pages.WishlistsContent().Render(r.Context(), w)
+		renderContent(w, r, pages.WishlistsContent())
 		return
 	}
 	pages.WishlistsPage().Render(r.Context(), w)
@@ -182,7 +191,7 @@ func (h *Handler) Wishlist(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.Header.Get("HX-Request") == "true" {
-		pages.WishlistContent(wishlistID).Render(r.Context(), w)
+		renderContent(w, r, pages.WishlistContent(wishlistID))
 		return
 	}
 	pages.WishlistPage(wishlistID).Render(r.Context(), w)
@@ -190,7 +199,7 @@ func (h *Handler) Wishlist(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) Receipts(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("HX-Request") == "true" {
-		pages.ReceiptsContent().Render(r.Context(), w)
+		renderContent(w, r, pages.ReceiptsContent())
 		return
 	}
 	pages.ReceiptsPage().Render(r.Context(), w)
@@ -204,7 +213,7 @@ func (h *Handler) Receipt(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.Header.Get("HX-Request") == "true" {
-		pages.ReceiptContent(receiptID).Render(r.Context(), w)
+		renderContent(w, r, pages.ReceiptContent(receiptID))
 		return
 	}
 	pages.ReceiptPage(receiptID).Render(r.Context(), w)
@@ -212,7 +221,7 @@ func (h *Handler) Receipt(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) Account(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("HX-Request") == "true" {
-		pages.AccountContent().Render(r.Context(), w)
+		renderContent(w, r, pages.AccountContent())
 		return
 	}
 	pages.Account().Render(r.Context(), w)
