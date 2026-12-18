@@ -1,6 +1,9 @@
 // Map Editor JavaScript
 let currentTool = 'select';
 let isDrawing = false;
+let aisleProducts = {}; // "x,y" -> [itemID, ...]; saved together with the map
+let itemNames = {};     // itemID -> display name, built from #aisle-item-select
+let selectedCell = null;
 
 function setTool(tool) {
   currentTool = tool;
@@ -20,29 +23,48 @@ function handleCellClick(cell) {
     return;
   }
 
+  const before = cell.dataset.type;
   applyTool(cell);
-  updateMapData();
-  updateStats();
+  if (cell.dataset.type !== before) {
+    updateMapData();
+    updateStats();
+  }
+
+  // If the aisle being edited stops being an aisle, close its panel.
+  if (selectedCell === cell && cell.dataset.type !== 'aisle') {
+    closeAislePanel();
+  }
 }
 
 function applyTool(cell) {
+  let type = null;
+  let label = '';
+
   switch (currentTool) {
     case 'aisle':
-      cell.className = 'editor-cell aisle';
-      cell.dataset.type = 'aisle';
-      cell.innerHTML = '<span>A</span>';
+      type = 'aisle';
+      label = 'A';
       break;
     case 'wall':
-      cell.className = 'editor-cell wall';
-      cell.dataset.type = 'wall';
-      cell.innerHTML = '<span>W</span>';
+      type = 'wall';
+      label = 'W';
       break;
     case 'erase':
-      cell.className = 'editor-cell floor';
-      cell.dataset.type = 'floor';
-      cell.innerHTML = '';
+      type = 'floor';
       break;
+    default:
+      return;
   }
+
+  // Painting a cell that already has this type is a no-op. This keeps dragging
+  // cheap and avoids rewriting the cell's DOM while the mouse moves over it.
+  if (cell.dataset.type === type) {
+    return;
+  }
+
+  cell.className = 'editor-cell ' + type;
+  cell.dataset.type = type;
+  cell.innerHTML = label ? `<span>${label}</span>` : '';
 }
 
 function resizeGrid() {
@@ -57,6 +79,16 @@ function resizeGrid() {
   const grid = document.getElementById('map-editor-grid');
   grid.style.setProperty('--cols', width);
   grid.style.setProperty('--rows', height);
+
+  closeAislePanel();
+
+  // Drop assignments that fall outside the new grid.
+  Object.keys(aisleProducts).forEach(key => {
+    const [x, y] = key.split(',').map(Number);
+    if (x >= width || y >= height) {
+      delete aisleProducts[key];
+    }
+  });
 
   // Get current cells data
   const currentCells = {};
@@ -73,7 +105,10 @@ function resizeGrid() {
       cell.className = 'editor-cell';
       cell.dataset.x = x;
       cell.dataset.y = y;
-      cell.onclick = () => handleCellClick(cell);
+      cell.onclick = () => {
+        handleCellClick(cell);
+        handleCellSelect(cell);
+      };
 
       // Restore previous cell state if it exists
       const key = `${x},${y}`;
@@ -109,7 +144,7 @@ function updateMapData() {
     const type = cell.dataset.type;
 
     if (type === 'aisle') {
-      aisles.push({ x, y });
+      aisles.push({ x, y, item_ids: aisleProducts[`${x},${y}`] || [] });
     } else if (type === 'wall') {
       walls.push({ x, y });
     }
@@ -143,48 +178,246 @@ function updateStats() {
   if (wallEl) wallEl.textContent = wallCount;
 }
 
-// Enable drag-to-draw
-document.addEventListener('mousedown', (e) => {
-  if (e.target.classList.contains('editor-cell') && currentTool !== 'select') {
-    isDrawing = true;
-    handleCellClick(e.target);
+// ---------- aisle item assignment ----------
+
+function aisleKey(cell) {
+  return `${cell.dataset.x},${cell.dataset.y}`;
+}
+
+// handleCellSelect runs on click (not drag) after the tool has been applied:
+// clicking an aisle opens the item panel for it.
+function handleCellSelect(cell) {
+  if (currentTool === 'select') {
+    if (cell.dataset.type === 'aisle') {
+      selectAisle(cell);
+    } else {
+      closeAislePanel();
+    }
+    return;
   }
+
+  if (currentTool === 'aisle' && cell.dataset.type === 'aisle') {
+    selectAisle(cell);
+  }
+}
+
+function selectAisle(cell) {
+  if (selectedCell && selectedCell !== cell) {
+    selectedCell.classList.remove('selected');
+  }
+  selectedCell = cell;
+  cell.classList.add('selected');
+  renderAislePanel();
+}
+
+function closeAislePanel() {
+  if (selectedCell) {
+    selectedCell.classList.remove('selected');
+    selectedCell = null;
+  }
+  const panel = document.getElementById('aisle-panel');
+  if (panel) panel.hidden = true;
+}
+
+function renderAislePanel() {
+  const panel = document.getElementById('aisle-panel');
+  if (!panel || !selectedCell) return;
+
+  const key = aisleKey(selectedCell);
+  const items = aisleProducts[key] || [];
+
+  const title = document.getElementById('aisle-panel-title');
+  if (title) {
+    title.textContent = `Aisle (${selectedCell.dataset.x}, ${selectedCell.dataset.y})`;
+  }
+
+  const list = document.getElementById('aisle-panel-items');
+  if (list) {
+    list.innerHTML = '';
+    if (items.length === 0) {
+      const empty = document.createElement('li');
+      empty.className = 'aisle-panel-empty';
+      empty.textContent = 'No items assigned yet.';
+      list.appendChild(empty);
+    }
+    items.forEach((itemID) => {
+      const li = document.createElement('li');
+      li.className = 'aisle-panel-item';
+
+      const name = document.createElement('span');
+      name.textContent = itemNames[itemID] || itemID;
+      li.appendChild(name);
+
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'btn btn-ghost btn-sm';
+      remove.textContent = 'Remove';
+      remove.onclick = () => removeItemFromAisle(key, itemID);
+      li.appendChild(remove);
+
+      list.appendChild(li);
+    });
+  }
+
+  panel.hidden = false;
+}
+
+function addItemToAisle(key, itemID) {
+  if (!itemID) return;
+  const items = aisleProducts[key] || (aisleProducts[key] = []);
+  if (!items.includes(itemID)) {
+    items.push(itemID);
+  }
+  updateMapData();
+  renderAislePanel();
+}
+
+function removeItemFromAisle(key, itemID) {
+  aisleProducts[key] = (aisleProducts[key] || []).filter((id) => id !== itemID);
+  updateMapData();
+  renderAislePanel();
+}
+
+// Drag-to-draw: cells are painted only while the primary mouse button (or a
+// finger) is held down. The drawing state also resets when the button is
+// released outside the window, so it can't get stuck.
+function cellFromEvent(event) {
+  const target = event.target;
+  if (!target || typeof target.closest !== 'function') return null;
+  return target.closest('.editor-cell');
+}
+
+function inMapCanvas(target) {
+  return !!(target && typeof target.closest === 'function' && target.closest('.map-editor-container'));
+}
+
+function inMapEditor(target) {
+  return !!(target && typeof target.closest === 'function' && target.closest('.map-editor-page'));
+}
+
+function clearEditorSelection() {
+  if (window.getSelection) {
+    const selection = window.getSelection();
+    if (selection && selection.rangeCount > 0) {
+      selection.removeAllRanges();
+    }
+  }
+}
+
+function stopDrawing() {
+  isDrawing = false;
+}
+
+document.addEventListener('mousedown', (e) => {
+  if (e.button !== 0) return; // primary button only
+  const cell = cellFromEvent(e);
+  if (!cell) return;
+
+  // A mousedown on the canvas must never start a text selection, whatever the
+  // tool is. (Selected text persists after mouseup and the next drag would
+  // become a native drag-and-drop, swallowing our mouseup.)
+  e.preventDefault();
+  clearEditorSelection();
+
+  if (currentTool === 'select') return;
+
+  isDrawing = true;
+  handleCellClick(cell);
 });
+
+// Belt and braces for selection / native drag inside the map editor.
+document.addEventListener('selectstart', (e) => {
+  if (inMapCanvas(e.target)) {
+    e.preventDefault();
+  }
+}, true);
+
+document.addEventListener('dragstart', (e) => {
+  if (inMapEditor(e.target)) {
+    e.preventDefault();
+  }
+}, true);
 
 document.addEventListener('mousemove', (e) => {
-  if (isDrawing && e.target.classList.contains('editor-cell')) {
-    handleCellClick(e.target);
+  if (!isDrawing) return;
+
+  // If the button was released somewhere we didn't get a mouseup for
+  // (outside the window, over browser chrome, after alt-tab), stop drawing.
+  if ((e.buttons & 1) === 0) {
+    isDrawing = false;
+    return;
+  }
+
+  const cell = cellFromEvent(e);
+  if (cell) {
+    handleCellClick(cell);
   }
 });
 
-document.addEventListener('mouseup', () => {
-  isDrawing = false;
+window.addEventListener('mouseup', stopDrawing);
+window.addEventListener('blur', stopDrawing);
+document.addEventListener('mouseleave', stopDrawing);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) stopDrawing();
 });
 
 // Touch support
 document.addEventListener('touchstart', (e) => {
-  if (e.target.classList.contains('editor-cell') && currentTool !== 'select') {
-    isDrawing = true;
-    handleCellClick(e.target);
-  }
-});
+  if (currentTool === 'select') return;
+  const cell = cellFromEvent(e);
+  if (!cell) return;
+
+  isDrawing = true;
+  handleCellClick(cell);
+}, { passive: true });
 
 document.addEventListener('touchmove', (e) => {
-  if (isDrawing) {
-    const touch = e.touches[0];
-    const element = document.elementFromPoint(touch.clientX, touch.clientY);
-    if (element && element.classList.contains('editor-cell')) {
-      handleCellClick(element);
-    }
-  }
-});
+  if (!isDrawing) return;
+  const touch = e.touches[0];
+  if (!touch) return;
 
-document.addEventListener('touchend', () => {
-  isDrawing = false;
-});
+  const element = document.elementFromPoint(touch.clientX, touch.clientY);
+  const cell = element && typeof element.closest === 'function' ? element.closest('.editor-cell') : null;
+  if (cell) {
+    handleCellClick(cell);
+  }
+  e.preventDefault(); // keep the page from scrolling while drawing
+}, { passive: false });
+
+document.addEventListener('touchend', stopDrawing);
+document.addEventListener('touchcancel', stopDrawing);
 
 // Initialize on page load
 document.addEventListener('DOMContentLoaded', () => {
+  const page = document.querySelector('.map-editor-page');
+  if (page && page.dataset.aisleProducts) {
+    try {
+      const parsed = JSON.parse(page.dataset.aisleProducts);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        aisleProducts = parsed;
+      }
+    } catch (err) {
+      console.warn('map-editor: ignoring bad aisle data', err);
+    }
+  }
+
+  const select = document.getElementById('aisle-item-select');
+  if (select) {
+    select.querySelectorAll('option').forEach((option) => {
+      itemNames[option.value] = option.textContent.trim();
+    });
+  }
+
+  const addButton = document.getElementById('aisle-item-add');
+  if (addButton) {
+    addButton.onclick = () => {
+      if (!selectedCell) return;
+      const picker = document.getElementById('aisle-item-select');
+      if (!picker) return;
+      addItemToAisle(aisleKey(selectedCell), picker.value);
+    };
+  }
+
   updateMapData();
   updateStats();
 });

@@ -422,10 +422,27 @@
   display: flex;
   align-items: flex-start;
   justify-content: center;
+  gap: 1rem;
   overflow: auto;
   padding: 1rem;
   background: var(--bg-card);
   border-radius: var(--radius);
+}
+
+.map-editor-hint {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--text-muted);
+}
+
+/* The map canvas is a drawing surface: never allow text selection or native
+   text/image dragging inside it. */
+.map-editor-container,
+.map-editor-container *,
+.map-editor-hint {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .map-editor-grid {
@@ -434,6 +451,7 @@
   grid-template-rows: repeat(var(--rows), 30px);
   gap: 1px;
   background: var(--border);
+  touch-action: none;
 }
 
 .editor-cell {
@@ -457,6 +475,60 @@
 .editor-cell.wall {
   background: var(--bg-dark);
   color: white;
+}
+
+.editor-cell.selected {
+  outline: 3px solid var(--warning);
+  outline-offset: -3px;
+  z-index: 1;
+}
+
+.aisle-panel {
+  width: 240px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding-left: 1rem;
+  border-left: 1px solid var(--border);
+}
+
+.aisle-panel[hidden] {
+  display: none;
+}
+
+.aisle-panel h4 {
+  margin: 0;
+}
+
+.aisle-panel-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.aisle-panel-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.aisle-panel-empty {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+.aisle-panel-add {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
 }
 
 .map-editor-legend {

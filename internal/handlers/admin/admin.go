@@ -315,11 +315,26 @@ func (h *Handler) MapEditor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if r.Header.Get("HX-Request") == "true" {
-		admin.MapEditorContent(mapData).Render(r.Context(), w)
+	items, err := h.Services.Items.GetAll(r.Context())
+	if err != nil {
+		http.Error(w, "Failed to load items", http.StatusInternalServerError)
 		return
 	}
-	admin.MapEditor(mapData, h.getAdminUser(r)).Render(r.Context(), w)
+
+	aisleItems := map[string][]uuid.UUID{}
+	if mapData.StoreMap != nil && mapData.StoreMap.ID != uuid.Nil {
+		aisleItems, err = h.Services.StoreMap.AisleItems(r.Context(), mapData.StoreMap.ID)
+		if err != nil {
+			http.Error(w, "Failed to load aisle items", http.StatusInternalServerError)
+			return
+		}
+	}
+
+	if r.Header.Get("HX-Request") == "true" {
+		admin.MapEditorContent(mapData, items, aisleItems).Render(r.Context(), w)
+		return
+	}
+	admin.MapEditor(mapData, items, aisleItems, h.getAdminUser(r)).Render(r.Context(), w)
 }
 
 func (h *Handler) MapSave(w http.ResponseWriter, r *http.Request) {
@@ -329,10 +344,14 @@ func (h *Handler) MapSave(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var mapInput struct {
-		Width  int                      `json:"width"`
-		Height int                      `json:"height"`
-		Aisles []services.Coordinate    `json:"aisles"`
-		Walls  []services.Coordinate    `json:"walls"`
+		Width  int `json:"width"`
+		Height int `json:"height"`
+		Aisles []struct {
+			X       int      `json:"x"`
+			Y       int      `json:"y"`
+			ItemIDs []string `json:"item_ids"`
+		} `json:"aisles"`
+		Walls []services.Coordinate `json:"walls"`
 	}
 
 	if err := json.Unmarshal([]byte(r.FormValue("map_data")), &mapInput); err != nil {
@@ -340,14 +359,27 @@ func (h *Handler) MapSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err := h.Services.StoreMap.SaveMap(r.Context(), services.SaveMapInput{
+	input := services.SaveMapInput{
 		StoreID: "main",
 		Width:   mapInput.Width,
 		Height:  mapInput.Height,
-		Aisles:  mapInput.Aisles,
 		Walls:   mapInput.Walls,
-	})
-	if err != nil {
+	}
+	for _, aisle := range mapInput.Aisles {
+		itemIDs := make([]uuid.UUID, 0, len(aisle.ItemIDs))
+		for _, raw := range aisle.ItemIDs {
+			if id, err := uuid.Parse(raw); err == nil {
+				itemIDs = append(itemIDs, id)
+			}
+		}
+		input.Aisles = append(input.Aisles, services.AisleInput{
+			X:       aisle.X,
+			Y:       aisle.Y,
+			ItemIDs: itemIDs,
+		})
+	}
+
+	if err := h.Services.StoreMap.SaveMap(r.Context(), input); err != nil {
 		http.Error(w, "Failed to save map", http.StatusInternalServerError)
 		return
 	}

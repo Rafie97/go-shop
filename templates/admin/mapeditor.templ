@@ -1,19 +1,22 @@
 package admin
 
 import (
-	"github.com/rafa/go-shop/templates/layouts"
-	"github.com/rafa/go-shop/internal/models"
+	"encoding/json"
 	"fmt"
+
+	"github.com/google/uuid"
+	"github.com/rafa/go-shop/internal/models"
+	"github.com/rafa/go-shop/templates/layouts"
 )
 
-templ MapEditor(data *models.MapData, user *layouts.AdminUser) {
+templ MapEditor(data *models.MapData, items []models.Item, aisleItems map[string][]uuid.UUID, user *layouts.AdminUser) {
 	@layouts.Admin("Store Map", "map", user) {
-		@MapEditorContent(data)
+		@MapEditorContent(data, items, aisleItems)
 	}
 }
 
-templ MapEditorContent(data *models.MapData) {
-	<div class="map-editor-page">
+templ MapEditorContent(data *models.MapData, items []models.Item, aisleItems map[string][]uuid.UUID) {
+	<div class="map-editor-page" data-aisle-products={ aisleItemsJSON(aisleItems) }>
 		<div class="map-editor-toolbar">
 			<div class="tool-group">
 				<button class="tool-btn active" data-tool="select" onclick="setTool('select')">
@@ -58,6 +61,8 @@ templ MapEditorContent(data *models.MapData) {
 			<span id="save-status"></span>
 		</div>
 
+		<p class="map-editor-hint">Drag with Aisle / Wall / Erase to paint. Use Select (or a single click) on an aisle to assign items.</p>
+
 		<div class="map-editor-container">
 			<div
 				class="map-editor-grid"
@@ -67,6 +72,22 @@ templ MapEditorContent(data *models.MapData) {
 			>
 				@MapEditorCells(data)
 			</div>
+
+			<aside id="aisle-panel" class="aisle-panel" hidden>
+				<h4 id="aisle-panel-title">Aisle items</h4>
+				<ul id="aisle-panel-items" class="aisle-panel-items"></ul>
+				<div class="aisle-panel-add">
+					<label class="form-label" for="aisle-item-select">Add item</label>
+					<select id="aisle-item-select" class="form-select">
+						for _, item := range items {
+							<option value={ item.ID.String() }>{ item.Name }</option>
+						}
+					</select>
+					<button id="aisle-item-add" type="button" class="btn btn-primary btn-sm">
+						Add to aisle
+					</button>
+				</div>
+			</aside>
 		</div>
 
 		<div class="map-editor-legend">
@@ -111,7 +132,7 @@ templ MapEditorCell(x, y int, cellType string) {
 		data-x={ fmt.Sprint(x) }
 		data-y={ fmt.Sprint(y) }
 		data-type={ cellType }
-		onclick="handleCellClick(this)"
+		onclick="handleCellClick(this); handleCellSelect(this)"
 	>
 		if cellType == "aisle" {
 			<span>A</span>
@@ -150,6 +171,17 @@ templ iconEraser() {
 		<path d="M20 20H7L3 16c-.6-.6-.6-1.5 0-2.1l10-10c.6-.6 1.5-.6 2.1 0l6 6c.6.6.6 1.5 0 2.1L13 20"></path>
 		<path d="M18 12L9 3"></path>
 	</svg>
+}
+
+func aisleItemsJSON(aisleItems map[string][]uuid.UUID) string {
+	if aisleItems == nil {
+		aisleItems = map[string][]uuid.UUID{}
+	}
+	encoded, err := json.Marshal(aisleItems)
+	if err != nil {
+		return "{}"
+	}
+	return string(encoded)
 }
 
 func getMapWidth(data *models.MapData) string {

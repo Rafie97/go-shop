@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/google/uuid"
@@ -99,7 +100,7 @@ type SaveMapInput struct {
 	StoreID string
 	Width   int
 	Height  int
-	Aisles  []Coordinate
+	Aisles  []AisleInput
 	Walls   []Coordinate
 }
 
@@ -108,6 +109,24 @@ type Coordinate struct {
 	Y int `json:"y"`
 }
 
+// AisleInput is one aisle cell plus the items assigned to it.
+type AisleInput struct {
+	X       int
+	Y       int
+	ItemIDs []uuid.UUID
+}
+
+type gridCoord struct {
+	x int
+	y int
+}
+
+// SaveMap writes the map layout and its item assignments in one transaction.
+//
+// Aisles are synced by coordinate rather than deleted and recreated, so an
+// aisle that stays on the map keeps its row (and its aisle_products survive the
+// ON DELETE CASCADE). Each submitted aisle's item list replaces that aisle's
+// products. Aisle labels are auto-numbered 1..N ordered by row, left to right.
 func (s *StoreMapService) SaveMap(ctx context.Context, input SaveMapInput) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -130,39 +149,141 @@ func (s *StoreMapService) SaveMap(ctx context.Context, input SaveMapInput) error
 		return err
 	}
 
-	// Clear existing aisles and walls
-	_, err = tx.Exec(ctx, `DELETE FROM aisles WHERE store_map_id = $1`, mapID)
+	// Load the aisles that already exist so surviving coordinates keep their IDs.
+	existing := make(map[gridCoord]uuid.UUID)
+	rows, err := tx.Query(ctx, `
+		SELECT id, coordinate_x, coordinate_y
+		FROM aisles WHERE store_map_id = $1
+	`, mapID)
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `DELETE FROM walls WHERE store_map_id = $1`, mapID)
-	if err != nil {
+	for rows.Next() {
+		var id uuid.UUID
+		var c gridCoord
+		if err := rows.Scan(&id, &c.x, &c.y); err != nil {
+			rows.Close()
+			return err
+		}
+		existing[c] = id
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
 		return err
 	}
 
-	// Insert new aisles
-	for _, coord := range input.Aisles {
-		_, err = tx.Exec(ctx, `
-			INSERT INTO aisles (store_map_id, coordinate_x, coordinate_y)
-			VALUES ($1, $2, $3)
-		`, mapID, coord.X, coord.Y)
-		if err != nil {
+	desired := make(map[gridCoord]uuid.UUID, len(input.Aisles))
+	itemsByAisle := make(map[gridCoord][]uuid.UUID, len(input.Aisles))
+	for _, aisle := range input.Aisles {
+		if aisle.X < 0 || aisle.X >= input.Width || aisle.Y < 0 || aisle.Y >= input.Height {
+			continue
+		}
+		c := gridCoord{aisle.X, aisle.Y}
+		if _, dup := desired[c]; dup {
+			continue
+		}
+		id, ok := existing[c]
+		if !ok {
+			if err := tx.QueryRow(ctx, `
+				INSERT INTO aisles (store_map_id, coordinate_x, coordinate_y)
+				VALUES ($1, $2, $3)
+				RETURNING id
+			`, mapID, c.x, c.y).Scan(&id); err != nil {
+				return err
+			}
+		}
+		desired[c] = id
+		itemsByAisle[c] = aisle.ItemIDs
+	}
+
+	// Remove aisles that no longer exist (their aisle_products cascade away).
+	for c, id := range existing {
+		if _, keep := desired[c]; keep {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM aisles WHERE id = $1`, id); err != nil {
 			return err
 		}
 	}
 
-	// Insert new walls
+	// Replace each aisle's product assignments with the submitted list.
+	for c, id := range desired {
+		if _, err := tx.Exec(ctx, `DELETE FROM aisle_products WHERE aisle_id = $1`, id); err != nil {
+			return err
+		}
+		itemIDs := itemsByAisle[c]
+		if len(itemIDs) == 0 {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO aisle_products (aisle_id, item_id)
+			SELECT $1, id FROM items WHERE id = ANY($2)
+			ON CONFLICT (aisle_id, item_id) DO NOTHING
+		`, id, itemIDs); err != nil {
+			return err
+		}
+	}
+
+	// Auto-number aisle labels 1..N in reading order.
+	if _, err := tx.Exec(ctx, `
+		UPDATE aisles
+		SET label = numbered.rn::text
+		FROM (
+			SELECT id, row_number() OVER (ORDER BY coordinate_y, coordinate_x) AS rn
+			FROM aisles
+			WHERE store_map_id = $1
+		) numbered
+		WHERE aisles.id = numbered.id
+		  AND aisles.label IS DISTINCT FROM numbered.rn::text
+	`, mapID); err != nil {
+		return err
+	}
+
+	// Walls have no dependents: replace them wholesale.
+	if _, err := tx.Exec(ctx, `DELETE FROM walls WHERE store_map_id = $1`, mapID); err != nil {
+		return err
+	}
 	for _, coord := range input.Walls {
-		_, err = tx.Exec(ctx, `
+		if coord.X < 0 || coord.X >= input.Width || coord.Y < 0 || coord.Y >= input.Height {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `
 			INSERT INTO walls (store_map_id, coordinate_x, coordinate_y)
 			VALUES ($1, $2, $3)
-		`, mapID, coord.X, coord.Y)
-		if err != nil {
+			ON CONFLICT (store_map_id, coordinate_x, coordinate_y) DO NOTHING
+		`, mapID, coord.X, coord.Y); err != nil {
 			return err
 		}
 	}
 
 	return tx.Commit(ctx)
+}
+
+// AisleItems returns the item IDs assigned to each aisle, keyed by "x,y".
+func (s *StoreMapService) AisleItems(ctx context.Context, storeMapID uuid.UUID) (map[string][]uuid.UUID, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT a.coordinate_x, a.coordinate_y, ap.item_id
+		FROM aisle_products ap
+		JOIN aisles a ON a.id = ap.aisle_id
+		WHERE a.store_map_id = $1
+		ORDER BY a.coordinate_y, a.coordinate_x, ap.created_at
+	`, storeMapID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	result := make(map[string][]uuid.UUID)
+	for rows.Next() {
+		var x, y int
+		var itemID uuid.UUID
+		if err := rows.Scan(&x, &y, &itemID); err != nil {
+			return nil, err
+		}
+		key := fmt.Sprintf("%d,%d", x, y)
+		result[key] = append(result[key], itemID)
+	}
+	return result, rows.Err()
 }
 
 // likeEscaper escapes LIKE wildcards so a search for "50%" matches literally.
