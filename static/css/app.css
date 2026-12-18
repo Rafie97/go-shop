@@ -826,6 +826,9 @@ img {
 
 /* Cart Page */
 .cart-page {
+  width: 100%;
+  max-width: 64rem;
+  margin-inline: auto;
   min-width: 0;
 }
 
@@ -1718,6 +1721,13 @@ img {
     grid-template-columns: minmax(0, 2fr) minmax(18rem, 1fr);
     gap: var(--space-5);
     align-items: start;
+  }
+
+  /* The empty state is the only child when the cart is empty: span both
+     columns so it centres across the whole cart instead of sitting in the
+     items column. */
+  .cart-content > .empty-state {
+    grid-column: 1 / -1;
   }
 
   .cart-summary {
