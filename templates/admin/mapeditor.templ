@@ -16,7 +16,7 @@ templ MapEditor(data *models.MapData, items []models.Item, aisleItems map[string
 }
 
 templ MapEditorContent(data *models.MapData, items []models.Item, aisleItems map[string][]uuid.UUID) {
-	<div class="map-editor-page" data-aisle-products={ aisleItemsJSON(aisleItems) }>
+	<div class="map-editor-page" data-aisle-products={ aisleItemsJSON(aisleItems) } data-catalog={ catalogJSON(items) }>
 		<div class="map-editor-toolbar">
 			<div class="tool-group">
 				<button class="tool-btn active" data-tool="select" onclick="setTool('select')">
@@ -74,19 +74,18 @@ templ MapEditorContent(data *models.MapData, items []models.Item, aisleItems map
 			</div>
 
 			<aside id="aisle-panel" class="aisle-panel" hidden>
-				<h4 id="aisle-panel-title">Aisle items</h4>
-				<ul id="aisle-panel-items" class="aisle-panel-items"></ul>
-				<div class="aisle-panel-add">
-					<label class="form-label" for="aisle-item-select">Add item</label>
-					<select id="aisle-item-select" class="form-select">
-						for _, item := range items {
-							<option value={ item.ID.String() }>{ item.Name }</option>
-						}
-					</select>
-					<button id="aisle-item-add" type="button" class="btn btn-primary btn-sm">
-						Add to aisle
-					</button>
+				<div class="aisle-panel-header">
+					<h4 id="aisle-panel-title">Aisle items</h4>
+					<button id="aisle-panel-close" type="button" class="btn btn-ghost btn-sm" aria-label="Close">&times;</button>
 				</div>
+				<input
+					id="aisle-item-search"
+					type="search"
+					class="form-input"
+					placeholder="Search items..."
+					autocomplete="off"
+				/>
+				<ul id="aisle-panel-items" class="aisle-panel-items"></ul>
 			</aside>
 		</div>
 
@@ -180,6 +179,22 @@ func aisleItemsJSON(aisleItems map[string][]uuid.UUID) string {
 	encoded, err := json.Marshal(aisleItems)
 	if err != nil {
 		return "{}"
+	}
+	return string(encoded)
+}
+
+func catalogJSON(items []models.Item) string {
+	type catalogItem struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	list := make([]catalogItem, 0, len(items))
+	for _, item := range items {
+		list = append(list, catalogItem{ID: item.ID.String(), Name: item.Name})
+	}
+	encoded, err := json.Marshal(list)
+	if err != nil {
+		return "[]"
 	}
 	return string(encoded)
 }

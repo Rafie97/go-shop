@@ -2,7 +2,7 @@
 let currentTool = 'select';
 let isDrawing = false;
 let aisleProducts = {}; // "x,y" -> [itemID, ...]; saved together with the map
-let itemNames = {};     // itemID -> display name, built from #aisle-item-select
+let catalog = [];       // [{id, name}] from data-catalog
 let selectedCell = null;
 
 function setTool(tool) {
@@ -212,6 +212,8 @@ function handleCellSelect(cell) {
 function selectAisle(cell) {
   if (selectedCell && selectedCell !== cell) {
     selectedCell.classList.remove('selected');
+    const search = document.getElementById('aisle-item-search');
+    if (search) search.value = '';
   }
   selectedCell = cell;
   cell.classList.add('selected');
@@ -232,36 +234,51 @@ function renderAislePanel() {
   if (!panel || !selectedCell) return;
 
   const key = aisleKey(selectedCell);
-  const items = aisleProducts[key] || [];
+  const assigned = aisleProducts[key] || [];
 
   const title = document.getElementById('aisle-panel-title');
   if (title) {
     title.textContent = `Aisle (${selectedCell.dataset.x}, ${selectedCell.dataset.y})`;
   }
 
+  const searchInput = document.getElementById('aisle-item-search');
+  const query = searchInput ? searchInput.value.trim().toLowerCase() : '';
+
   const list = document.getElementById('aisle-panel-items');
   if (list) {
     list.innerHTML = '';
-    if (items.length === 0) {
+
+    const matches = catalog.filter((item) => !query || item.name.toLowerCase().includes(query));
+    if (matches.length === 0) {
       const empty = document.createElement('li');
       empty.className = 'aisle-panel-empty';
-      empty.textContent = 'No items assigned yet.';
+      empty.textContent = catalog.length === 0 ? 'No items in the catalog yet.' : 'No items match your search.';
       list.appendChild(empty);
     }
-    items.forEach((itemID) => {
+
+    matches.forEach((item) => {
+      const isAssigned = assigned.includes(item.id);
+
       const li = document.createElement('li');
-      li.className = 'aisle-panel-item';
+      li.className = 'aisle-panel-item' + (isAssigned ? ' assigned' : '');
 
       const name = document.createElement('span');
-      name.textContent = itemNames[itemID] || itemID;
+      name.className = 'aisle-panel-item-name';
+      name.textContent = item.name;
       li.appendChild(name);
 
-      const remove = document.createElement('button');
-      remove.type = 'button';
-      remove.className = 'btn btn-ghost btn-sm';
-      remove.textContent = 'Remove';
-      remove.onclick = () => removeItemFromAisle(key, itemID);
-      li.appendChild(remove);
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = isAssigned ? 'btn btn-ghost btn-sm' : 'btn btn-primary btn-sm';
+      toggle.textContent = isAssigned ? 'Remove' : 'Add';
+      toggle.onclick = () => {
+        if (isAssigned) {
+          removeItemFromAisle(key, item.id);
+        } else {
+          addItemToAisle(key, item.id);
+        }
+      };
+      li.appendChild(toggle);
 
       list.appendChild(li);
     });
@@ -398,6 +415,7 @@ document.addEventListener('touchcancel', stopDrawing);
 // Initialize on page load
 document.addEventListener('DOMContentLoaded', () => {
   const page = document.querySelector('.map-editor-page');
+
   if (page && page.dataset.aisleProducts) {
     try {
       const parsed = JSON.parse(page.dataset.aisleProducts);
@@ -409,21 +427,25 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  const select = document.getElementById('aisle-item-select');
-  if (select) {
-    select.querySelectorAll('option').forEach((option) => {
-      itemNames[option.value] = option.textContent.trim();
-    });
+  if (page && page.dataset.catalog) {
+    try {
+      const parsed = JSON.parse(page.dataset.catalog);
+      if (Array.isArray(parsed)) {
+        catalog = parsed.filter((item) => item && typeof item.id === 'string' && typeof item.name === 'string');
+      }
+    } catch (err) {
+      console.warn('map-editor: ignoring bad catalog data', err);
+    }
   }
 
-  const addButton = document.getElementById('aisle-item-add');
-  if (addButton) {
-    addButton.onclick = () => {
-      if (!selectedCell) return;
-      const picker = document.getElementById('aisle-item-select');
-      if (!picker) return;
-      addItemToAisle(aisleKey(selectedCell), picker.value);
-    };
+  const searchInput = document.getElementById('aisle-item-search');
+  if (searchInput) {
+    searchInput.addEventListener('input', renderAislePanel);
+  }
+
+  const closeButton = document.getElementById('aisle-panel-close');
+  if (closeButton) {
+    closeButton.onclick = closeAislePanel;
   }
 
   updateMapData();

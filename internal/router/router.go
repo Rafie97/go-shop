@@ -36,6 +36,15 @@ func setupCheckMiddleware(pool interface{ QueryRow(context.Context, string, ...a
 	}
 }                             
 
+// noCache makes browsers revalidate HTML and static assets on every load, so a
+// rebuilt container never keeps serving stale JS/CSS from cache.
+func noCache(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
+		next.ServeHTTP(w, r)
+	})
+}
+
 func New(h *handlers.Handlers) http.Handler {
 	r := chi.NewRouter()
 
@@ -43,6 +52,7 @@ func New(h *handlers.Handlers) http.Handler {
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.Compress(5))
+	r.Use(noCache)
 	r.Use(h.Auth.SessionMiddleware)
 
 	// Static files

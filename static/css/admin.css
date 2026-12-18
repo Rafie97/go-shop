@@ -525,10 +525,21 @@
   font-size: 0.875rem;
 }
 
-.aisle-panel-add {
+.aisle-panel-header {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
   gap: 0.5rem;
+}
+
+.aisle-panel-item-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.aisle-panel-item.assigned .aisle-panel-item-name {
+  font-weight: 600;
 }
 
 .map-editor-legend {
