@@ -389,16 +389,36 @@ img {
 
 /* Scanner Page */
 .scan-page {
+  /* Always a single phone-width column: camera on top, hint/result below. */
   display: flex;
   flex-direction: column;
-  height: calc(100vh - var(--tab-height));
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  max-width: 30rem;
+  margin-inline: auto;
   padding: 0;
 }
 
+/* The camera canvas keeps a phone-like 3:4 portrait ratio on every screen.
+   Its width is clamped by the available viewport height (reserving room for
+   the result area below) so a tall camera never pushes the hint off-screen. */
 .scanner-container {
-  flex: 1;
   position: relative;
+  flex: 0 0 auto;
+  width: clamp(
+    12rem,
+    calc((100vh - var(--tab-height) - 2 * var(--space-4) - 8.5rem) * 3 / 4),
+    100%
+  );
+  width: clamp(
+    12rem,
+    calc((100dvh - var(--tab-height) - 2 * var(--space-4) - 8.5rem) * 3 / 4),
+    100%
+  );
+  aspect-ratio: 3 / 4;
   background: black;
+  border-radius: var(--radius-lg);
   overflow: hidden;
 }
 
@@ -418,7 +438,7 @@ img {
 }
 
 .scanner-frame {
-  width: min(15.625rem, 70vw);
+  width: min(15.625rem, 70%);
   aspect-ratio: 5 / 3;
   border: 2px solid rgba(255, 255, 255, 0.8);
   border-radius: var(--radius);
@@ -433,8 +453,10 @@ img {
 }
 
 .scan-result {
+  width: 100%;
   padding: var(--space-4);
   background: var(--bg-card);
+  border-radius: var(--radius-lg);
   min-height: 7.5rem;
 }
 
@@ -1733,13 +1755,6 @@ img {
   .cart-summary {
     position: sticky;
     top: var(--space-4);
-  }
-
-  .scan-page {
-    display: grid;
-    grid-template-columns: minmax(0, 3fr) minmax(18rem, 2fr);
-    gap: var(--space-5);
-    align-items: start;
   }
 
   /* Single-column pages: cap the column so text and lists don't stretch
