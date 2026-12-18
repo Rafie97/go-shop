@@ -53,14 +53,7 @@ func New(h *handlers.Handlers) http.Handler {
 	r.Get("/setup", h.Pages.Setup)
 	r.Post("/setup/admin", h.Pages.SetupCreateAdmin)
 
-	// Auth routes
-	r.Get("/login", h.Pages.Login)
-	r.Post("/login", h.Pages.Login)
-	r.Get("/register", h.Pages.Register)
-	r.Post("/register", h.Pages.Register)
-	r.Post("/logout", h.Pages.Logout)
-
-	// Public pages (mobile app)
+	// Public pages (mobile app, guest mode: no customer accounts)
 	r.Get("/", h.Pages.Home)
 	r.Get("/scan", h.Pages.Scan)
 	r.Get("/promo/all", h.Pages.AllItems)
@@ -75,27 +68,23 @@ func New(h *handlers.Handlers) http.Handler {
 	r.Get("/item/{id}", h.Pages.Item)
 	r.Get("/connect", h.Pages.Connect)
 
-	// HTMX partials
+	// HTMX partials. Guest state (cart, wishlists, receipts) lives in the
+	// browser's localStorage; these endpoints price/render it server-side.
 	r.Route("/partials", func(r chi.Router) {
 		r.Get("/scan-result", h.Partials.ScanResult)
-		r.Post("/cart/add", h.Partials.CartAdd)
-		r.Patch("/cart/{id}", h.Partials.CartUpdate)
-		r.Delete("/cart/{id}", h.Partials.CartRemove)
-		r.Delete("/cart/clear", h.Partials.CartClear)
+		r.Post("/cart/render", h.Partials.CartRender)
 		r.Post("/cart/checkout", h.Partials.CartCheckout)
-		r.Post("/receipts/{id}/buy-again", h.Partials.ReceiptBuyAgain)
 		r.Get("/map-legend", h.Partials.MapLegend)
 		r.Get("/map-legend-default", h.Partials.MapLegendDefault)
 		r.Get("/map-search", h.Partials.MapSearch)
 		r.Get("/item/{id}/price-history", h.Partials.ItemPriceHistory)
 		r.Get("/item/{id}/reviews", h.Partials.ItemReviews)
 		r.Post("/item/{id}/reviews", h.Partials.ItemReviewSubmit)
-		r.Get("/item/{id}/wishlist-picker", h.Partials.WishlistPicker)
-		r.Post("/wishlists", h.Partials.WishlistCreate)
-		r.Patch("/wishlists/{id}", h.Partials.WishlistRename)
-		r.Delete("/wishlists/{id}", h.Partials.WishlistDelete)
-		r.Post("/wishlists/{id}/items", h.Partials.WishlistAddItem)
-		r.Delete("/wishlists/{id}/items/{itemID}", h.Partials.WishlistRemoveItem)
+		r.Post("/wishlists/render", h.Partials.WishlistsRender)
+		r.Post("/wishlists/detail", h.Partials.WishlistDetailRender)
+		r.Post("/wishlists/picker", h.Partials.WishlistPickerRender)
+		r.Post("/receipts/render", h.Partials.ReceiptsRender)
+		r.Post("/receipts/detail", h.Partials.ReceiptDetailRender)
 	})
 
 	// Admin portal

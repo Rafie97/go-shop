@@ -112,23 +112,11 @@ func (h *Handler) Map(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) Cart(w http.ResponseWriter, r *http.Request) {
-	session := auth.GetSession(r.Context())
-
-	var summary *models.CartSummary
-	if session != nil {
-		var err error
-		summary, err = h.Services.Cart.GetCart(r.Context(), session.UserID)
-		if err != nil {
-			http.Error(w, "Failed to load cart", http.StatusInternalServerError)
-			return
-		}
-	}
-
 	if r.Header.Get("HX-Request") == "true" {
-		pages.CartContent(summary).Render(r.Context(), w)
+		pages.CartContent().Render(r.Context(), w)
 		return
 	}
-	pages.Cart(summary).Render(r.Context(), w)
+	pages.Cart().Render(r.Context(), w)
 }
 
 func (h *Handler) Item(w http.ResponseWriter, r *http.Request) {
@@ -179,109 +167,55 @@ func (h *Handler) Item(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) Wishlists(w http.ResponseWriter, r *http.Request) {
-	session := auth.RequireUser(w, r)
-	if session == nil {
-		return
-	}
-
-	lists, err := h.Services.Wishlists.ListForUser(r.Context(), session.UserID)
-	if err != nil {
-		http.Error(w, "Failed to load wishlists", http.StatusInternalServerError)
-		return
-	}
-
 	if r.Header.Get("HX-Request") == "true" {
-		pages.WishlistsContent(lists).Render(r.Context(), w)
+		pages.WishlistsContent().Render(r.Context(), w)
 		return
 	}
-	pages.WishlistsPage(lists).Render(r.Context(), w)
+	pages.WishlistsPage().Render(r.Context(), w)
 }
 
 func (h *Handler) Wishlist(w http.ResponseWriter, r *http.Request) {
-	session := auth.RequireUser(w, r)
-	if session == nil {
-		return
-	}
-
-	wishlistID, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
+	wishlistID := chi.URLParam(r, "id")
+	if _, err := uuid.Parse(wishlistID); err != nil {
 		http.NotFound(w, r)
 		return
 	}
 
-	detail, err := h.Services.Wishlists.Get(r.Context(), session.UserID, wishlistID)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			http.NotFound(w, r)
-			return
-		}
-		http.Error(w, "Failed to load wishlist", http.StatusInternalServerError)
-		return
-	}
-
 	if r.Header.Get("HX-Request") == "true" {
-		pages.WishlistContent(detail).Render(r.Context(), w)
+		pages.WishlistContent(wishlistID).Render(r.Context(), w)
 		return
 	}
-	pages.WishlistPage(detail).Render(r.Context(), w)
+	pages.WishlistPage(wishlistID).Render(r.Context(), w)
 }
 
 func (h *Handler) Receipts(w http.ResponseWriter, r *http.Request) {
-	session := auth.RequireUser(w, r)
-	if session == nil {
-		return
-	}
-
-	receipts, err := h.Services.Receipts.ListForUser(r.Context(), session.UserID)
-	if err != nil {
-		http.Error(w, "Failed to load receipts", http.StatusInternalServerError)
-		return
-	}
-
 	if r.Header.Get("HX-Request") == "true" {
-		pages.ReceiptsContent(receipts).Render(r.Context(), w)
+		pages.ReceiptsContent().Render(r.Context(), w)
 		return
 	}
-	pages.ReceiptsPage(receipts).Render(r.Context(), w)
+	pages.ReceiptsPage().Render(r.Context(), w)
 }
 
 func (h *Handler) Receipt(w http.ResponseWriter, r *http.Request) {
-	session := auth.RequireUser(w, r)
-	if session == nil {
-		return
-	}
-
-	receiptID, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
+	receiptID := chi.URLParam(r, "id")
+	if _, err := uuid.Parse(receiptID); err != nil {
 		http.NotFound(w, r)
 		return
 	}
 
-	receipt, err := h.Services.Receipts.Get(r.Context(), session.UserID, receiptID)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			http.NotFound(w, r)
-			return
-		}
-		http.Error(w, "Failed to load receipt", http.StatusInternalServerError)
-		return
-	}
-
 	if r.Header.Get("HX-Request") == "true" {
-		pages.ReceiptContent(receipt).Render(r.Context(), w)
+		pages.ReceiptContent(receiptID).Render(r.Context(), w)
 		return
 	}
-	pages.ReceiptPage(receipt).Render(r.Context(), w)
+	pages.ReceiptPage(receiptID).Render(r.Context(), w)
 }
 
 func (h *Handler) Account(w http.ResponseWriter, r *http.Request) {
-	session := auth.GetSession(r.Context())
-
 	if r.Header.Get("HX-Request") == "true" {
-		pages.AccountContent(session).Render(r.Context(), w)
+		pages.AccountContent().Render(r.Context(), w)
 		return
 	}
-	pages.Account(session).Render(r.Context(), w)
+	pages.Account().Render(r.Context(), w)
 }
 
 func (h *Handler) Connect(w http.ResponseWriter, r *http.Request) {
@@ -357,108 +291,3 @@ func (h *Handler) SetupCreateAdmin(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/setup?step=3", http.StatusSeeOther)
 }
 
-func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
-	if r.Method == http.MethodGet {
-		redirect := r.URL.Query().Get("redirect")
-		pages.Login("", redirect).Render(r.Context(), w)
-		return
-	}
-
-	if err := r.ParseForm(); err != nil {
-		pages.Login("Invalid form data", "").Render(r.Context(), w)
-		return
-	}
-
-	username := r.FormValue("username")
-	password := r.FormValue("password")
-	redirect := r.FormValue("redirect")
-
-	session, err := h.Auth.Login(r.Context(), auth.LoginInput{
-		Username: username,
-		Password: password,
-	})
-	if err != nil {
-		pages.Login("Invalid username or password", redirect).Render(r.Context(), w)
-		return
-	}
-
-	http.SetCookie(w, &http.Cookie{
-		Name:     "session",
-		Value:    session.Token,
-		Path:     "/",
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-		Secure:   !h.Config.IsDevelopment,
-		MaxAge:   int(h.Config.SessionExpiry.Seconds()),
-	})
-
-	if redirect != "" {
-		http.Redirect(w, r, redirect, http.StatusSeeOther)
-		return
-	}
-	http.Redirect(w, r, "/", http.StatusSeeOther)
-}
-
-func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
-	if r.Method == http.MethodGet {
-		pages.Register("").Render(r.Context(), w)
-		return
-	}
-
-	if err := r.ParseForm(); err != nil {
-		pages.Register("Invalid form data").Render(r.Context(), w)
-		return
-	}
-
-	username := r.FormValue("username")
-	password := r.FormValue("password")
-	confirmPassword := r.FormValue("confirm_password")
-	name := r.FormValue("name")
-	email := r.FormValue("email")
-
-	if password != confirmPassword {
-		pages.Register("Passwords do not match").Render(r.Context(), w)
-		return
-	}
-
-	session, err := h.Auth.Register(r.Context(), auth.RegisterInput{
-		Username: username,
-		Password: password,
-		Name:     name,
-		Email:    email,
-		Role:     "user",
-	})
-	if err != nil {
-		pages.Register("Registration failed: " + err.Error()).Render(r.Context(), w)
-		return
-	}
-
-	http.SetCookie(w, &http.Cookie{
-		Name:     "session",
-		Value:    session.Token,
-		Path:     "/",
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-		Secure:   !h.Config.IsDevelopment,
-		MaxAge:   int(h.Config.SessionExpiry.Seconds()),
-	})
-
-	http.Redirect(w, r, "/", http.StatusSeeOther)
-}
-
-func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
-	if cookie, err := r.Cookie("session"); err == nil {
-		h.Auth.Logout(r.Context(), cookie.Value)
-	}
-
-	http.SetCookie(w, &http.Cookie{
-		Name:     "session",
-		Value:    "",
-		Path:     "/",
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-		MaxAge:   -1,
-	})
-
-	http.Redirect(w, r, "/", http.StatusSeeOther)
-}

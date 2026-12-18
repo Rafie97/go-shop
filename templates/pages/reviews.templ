@@ -7,7 +7,7 @@ import (
 	"github.com/rafa/go-shop/internal/services"
 )
 
-templ ReviewsSection(itemID string, summary *services.ReviewSummary, signedIn bool, formError string) {
+templ ReviewsSection(itemID string, summary *services.ReviewSummary, formError string) {
 	<div class="reviews-section">
 		<h2>Reviews</h2>
 
@@ -29,9 +29,6 @@ templ ReviewsSection(itemID string, summary *services.ReviewSummary, signedIn bo
 									Anonymous
 								}
 							</span>
-							if review.VerifiedPurchase {
-								<span class="verified-purchase">✓ Verified purchase</span>
-							}
 							<span class="review-rating">{ strings.Repeat("★", review.Rating) }</span>
 							<span class="review-date">{ review.CreatedAt.Format("Jan 2, 2006") }</span>
 						</div>
@@ -43,53 +40,67 @@ templ ReviewsSection(itemID string, summary *services.ReviewSummary, signedIn bo
 			</ul>
 		}
 
-		if signedIn {
-			<form
-				class="review-form"
-				hx-post={ "/partials/item/" + itemID + "/reviews" }
-				hx-target="#item-reviews"
-				hx-swap="innerHTML"
-			>
-				<fieldset class="rating-options">
-					<legend>Rating</legend>
-					for i := 1; i <= 5; i++ {
-						<label class="rating-option">
-							<input
-								type="radio"
-								name="rating"
-								value={ fmt.Sprint(i) }
-								if summary != nil && summary.Mine != nil && summary.Mine.Rating == i {
-									checked
-								}
-							/>
-							<span>{ fmt.Sprint(i) }</span>
-						</label>
-					}
-				</fieldset>
+		<form
+			class="review-form"
+			hx-post={ "/partials/item/" + itemID + "/reviews" }
+			hx-target="#item-reviews"
+			hx-swap="innerHTML"
+		>
+			<label class="form-label" for="review-name">Your name</label>
+			<input
+				id="review-name"
+				type="text"
+				name="name"
+				class="form-input"
+				maxlength="100"
+				placeholder="Optional"
+				value={ mineName(summary) }
+			/>
 
-				<textarea name="text" class="form-textarea" rows="4" placeholder="Share your thoughts">{ mineText(summary) }</textarea>
-
-				if formError != "" {
-					<p class="form-error">{ formError }</p>
+			<fieldset class="rating-options">
+				<legend>Rating</legend>
+				for i := 1; i <= 5; i++ {
+					<label class="rating-option">
+						<input
+							type="radio"
+							name="rating"
+							value={ fmt.Sprint(i) }
+							if summary != nil && summary.Mine != nil && summary.Mine.Rating == i {
+								checked
+							}
+						/>
+						<span>{ fmt.Sprint(i) }</span>
+					</label>
 				}
+			</fieldset>
 
-				<button type="submit" class="btn btn-primary">
-					if summary != nil && summary.Mine != nil {
-						Update review
-					} else {
-						Save review
-					}
-				</button>
-			</form>
-		} else {
-			<a href="/login" class="review-signin">Sign in to write a review</a>
-		}
+			<textarea name="text" class="form-textarea" rows="4" placeholder="Share your thoughts">{ mineText(summary) }</textarea>
+
+			if formError != "" {
+				<p class="form-error">{ formError }</p>
+			}
+
+			<button type="submit" class="btn btn-primary">
+				if summary != nil && summary.Mine != nil {
+					Update review
+				} else {
+					Save review
+				}
+			</button>
+		</form>
 	</div>
 }
 
 func mineText(summary *services.ReviewSummary) string {
 	if summary != nil && summary.Mine != nil {
 		return summary.Mine.ReviewText
+	}
+	return ""
+}
+
+func mineName(summary *services.ReviewSummary) string {
+	if summary != nil && summary.Mine != nil {
+		return summary.Mine.ReviewerName
 	}
 	return ""
 }

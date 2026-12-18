@@ -53,12 +53,7 @@ templ ItemCard(id, name, category, imageURL string, price float64, promo bool) {
 			}
 			<span class="item-price">{ fmt.Sprintf("$%.2f", price) }</span>
 		</div>
-		<button
-			class="btn btn-primary btn-sm"
-			hx-post={ "/partials/cart/add?item_id=" + id }
-			hx-target="#cart-count"
-			hx-swap="innerHTML"
-		>
+		<button class="btn btn-primary btn-sm" data-add-to-cart={ id }>
 			Add to Cart
 		</button>
 	</div>

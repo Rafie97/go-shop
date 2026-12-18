@@ -1,58 +1,51 @@
 package pages
 
 import (
-	"github.com/rafa/go-shop/templates/layouts"
-	"github.com/rafa/go-shop/templates/components"
-	"github.com/rafa/go-shop/internal/models"
 	"fmt"
+
+	"github.com/rafa/go-shop/internal/models"
+	"github.com/rafa/go-shop/templates/components"
+	"github.com/rafa/go-shop/templates/layouts"
 )
 
-templ Cart(summary *models.CartSummary) {
+templ Cart() {
 	@layouts.AppPage("Cart", "cart") {
-		@CartContent(summary)
+		@CartContent()
 	}
 }
 
-templ CartContent(summary *models.CartSummary) {
-	<div class="cart-page">
-		@components.PageHeader("Shopping Cart") {
-			if summary != nil && len(summary.Items) > 0 {
-				<button
-					class="btn btn-ghost btn-danger"
-					hx-delete="/partials/cart/clear"
-					hx-target="#cart-content"
-					hx-swap="innerHTML"
-					hx-confirm="Clear your entire cart?"
-				>
+templ CartContent() {
+	<div class="cart-page" data-hydrate="cart">
+		@components.PageHeader("Shopping Cart")
+		<div id="cart-content" class="cart-content"></div>
+	</div>
+}
+
+// CartBody is rendered by POST /partials/cart/render from the browser-local
+// cart state; nothing here is stored server-side.
+templ CartBody(summary *models.CartSummary) {
+	if summary == nil || len(summary.Items) == 0 {
+		@CartEmpty()
+	} else {
+		<div class="cart-items">
+			<div class="cart-toolbar">
+				<button class="btn btn-ghost btn-danger" data-cart-clear>
 					Clear Cart
 				</button>
-			}
-		}
-
-		<div id="cart-content" class="cart-content">
-			if summary == nil || len(summary.Items) == 0 {
-				@CartEmpty()
-			} else {
-				@CartItems(summary)
+			</div>
+			for _, item := range summary.Items {
+				@CartItem(item)
 			}
 		</div>
-	</div>
+
+		@CartSummary(summary)
+	}
 }
 
 templ CartEmpty() {
 	@components.EmptyState("Your cart is empty", "🛒") {
 		@components.ButtonLink("Start Shopping", "/promo", "primary")
 	}
-}
-
-templ CartItems(summary *models.CartSummary) {
-	<div class="cart-items">
-		for _, item := range summary.Items {
-			@CartItem(item)
-		}
-	</div>
-
-	@CartSummary(summary)
 }
 
 templ CartItem(item models.CartItem) {
@@ -89,9 +82,7 @@ templ CartItem(item models.CartItem) {
 		<div class="cart-item-quantity">
 			<button
 				class="qty-btn"
-				hx-patch={ fmt.Sprintf("/partials/cart/%s?quantity=%d", item.ItemID.String(), item.Quantity-1) }
-				hx-target={ "#cart-item-" + item.ItemID.String() }
-				hx-swap="outerHTML"
+				data-cart-dec={ item.ItemID.String() }
 				if item.Quantity <= 1 {
 					disabled
 				}
@@ -99,24 +90,14 @@ templ CartItem(item models.CartItem) {
 				-
 			</button>
 			<span class="qty-value">{ fmt.Sprint(item.Quantity) }</span>
-			<button
-				class="qty-btn"
-				hx-patch={ fmt.Sprintf("/partials/cart/%s?quantity=%d", item.ItemID.String(), item.Quantity+1) }
-				hx-target={ "#cart-item-" + item.ItemID.String() }
-				hx-swap="outerHTML"
-			>
+			<button class="qty-btn" data-cart-inc={ item.ItemID.String() }>
 				+
 			</button>
 		</div>
 		<div class="cart-item-total">
 			{ fmt.Sprintf("$%.2f", item.ItemPrice * float64(item.Quantity)) }
 		</div>
-		<button
-			class="cart-item-remove"
-			hx-delete={ "/partials/cart/" + item.ItemID.String() }
-			hx-target={ "#cart-item-" + item.ItemID.String() }
-			hx-swap="outerHTML swap:0.3s"
-		>
+		<button class="cart-item-remove" data-cart-remove={ item.ItemID.String() }>
 			&times;
 		</button>
 	</div>
@@ -136,11 +117,7 @@ templ CartSummary(summary *models.CartSummary) {
 			<span>Total</span>
 			<span>{ fmt.Sprintf("$%.2f", summary.Total) }</span>
 		</div>
-		<button
-			class="btn btn-primary btn-lg btn-block"
-			hx-post="/partials/cart/checkout"
-			hx-confirm="Place this order?"
-		>
+		<button class="btn btn-primary btn-lg btn-block" data-cart-checkout>
 			Place order
 		</button>
 		<p class="muted summary-note">No payment is taken.</p>

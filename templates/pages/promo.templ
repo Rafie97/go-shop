@@ -113,11 +113,7 @@ templ PromoCard(item models.Item) {
 			}
 			<span class="promo-price">{ fmt.Sprintf("$%.2f", item.Price) }</span>
 		</div>
-		<button
-			class="btn btn-primary"
-			hx-post={ "/partials/cart/add?item_id=" + item.ID.String() }
-			hx-swap="none"
-		>
+		<button class="btn btn-primary" data-add-to-cart={ item.ID.String() }>
 			Add to Cart
 		</button>
 	</div>

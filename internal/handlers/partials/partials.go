@@ -6,15 +6,29 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/rafa/go-shop/internal/auth"
 	"github.com/rafa/go-shop/internal/config"
+	"github.com/rafa/go-shop/internal/models"
 	"github.com/rafa/go-shop/internal/services"
 	"github.com/rafa/go-shop/templates/pages"
+)
+
+// Limits for the JSON state the browser sends from localStorage. They keep a
+// malformed or hostile request from turning into unbounded work.
+const (
+	maxCartLines      = 200
+	maxCartQuantity   = 999
+	maxWishlists      = 100
+	maxWishlistItems  = 500
+	maxReceipts       = 100
+	maxReceiptLines   = 500
+	maxReviewNameLen  = 100
+	maxWishlistNameLen = 100
 )
 
 type Handler struct {
@@ -47,102 +61,110 @@ func (h *Handler) ScanResult(w http.ResponseWriter, r *http.Request) {
 	pages.ScanResultItem(*item).Render(r.Context(), w)
 }
 
-func (h *Handler) CartAdd(w http.ResponseWriter, r *http.Request) {
-	session := auth.RequireUser(w, r)
-	if session == nil {
-		return
+// parseCartLines reads the browser-local cart JSON and normalises it: invalid
+// IDs are dropped, quantities are clamped, and duplicate IDs are merged.
+func parseCartLines(raw string) []services.CartLine {
+	var input []struct {
+		ItemID   string `json:"item_id"`
+		Quantity int    `json:"quantity"`
+	}
+	if err := json.Unmarshal([]byte(raw), &input); err != nil {
+		return nil
+	}
+	if len(input) > maxCartLines {
+		input = input[:maxCartLines]
 	}
 
-	itemID, err := uuid.Parse(r.URL.Query().Get("item_id"))
-	if err != nil {
-		http.Error(w, "Invalid item ID", http.StatusBadRequest)
-		return
+	lines := make([]services.CartLine, 0, len(input))
+	index := make(map[uuid.UUID]int, len(input))
+	for _, line := range input {
+		itemID, err := uuid.Parse(line.ItemID)
+		if err != nil || line.Quantity < 1 {
+			continue
+		}
+		quantity := line.Quantity
+		if quantity > maxCartQuantity {
+			quantity = maxCartQuantity
+		}
+		if i, ok := index[itemID]; ok {
+			lines[i].Quantity += quantity
+			if lines[i].Quantity > maxCartQuantity {
+				lines[i].Quantity = maxCartQuantity
+			}
+			continue
+		}
+		index[itemID] = len(lines)
+		lines = append(lines, services.CartLine{ItemID: itemID, Quantity: quantity})
 	}
-
-	if err := h.Services.Cart.AddToCart(r.Context(), session.UserID, itemID, 1); err != nil {
-		http.Error(w, "Failed to add to cart", http.StatusInternalServerError)
-		return
-	}
-
-	// Trigger toast notification
-	w.Header().Set("HX-Trigger", `{"showToast": {"message": "Added to cart", "type": "success"}}`)
-	w.WriteHeader(http.StatusOK)
+	return lines
 }
 
-func (h *Handler) CartUpdate(w http.ResponseWriter, r *http.Request) {
-	session := auth.RequireUser(w, r)
-	if session == nil {
-		return
+// loadCartItems fetches the catalog items for lines. It writes the response and
+// returns ok=false when the query fails.
+func (h *Handler) loadCartItems(w http.ResponseWriter, r *http.Request, lines []services.CartLine) ([]models.Item, bool) {
+	if len(lines) == 0 {
+		return nil, true
 	}
-
-	itemID, err := uuid.Parse(chi.URLParam(r, "id"))
+	ids := make([]uuid.UUID, 0, len(lines))
+	for _, line := range lines {
+		ids = append(ids, line.ItemID)
+	}
+	items, err := h.Services.Items.GetByIDs(r.Context(), ids)
 	if err != nil {
-		http.Error(w, "Invalid item ID", http.StatusBadRequest)
+		http.Error(w, "Failed to load cart items", http.StatusInternalServerError)
+		return nil, false
+	}
+	return items, true
+}
+
+// CartRender prices the browser-local cart and renders the cart body. The
+// X-Cart-Item-Ids header lists the IDs that still exist so the browser can
+// prune deleted items from localStorage.
+func (h *Handler) CartRender(w http.ResponseWriter, r *http.Request) {
+	lines := parseCartLines(r.FormValue("state"))
+	items, ok := h.loadCartItems(w, r, lines)
+	if !ok {
 		return
 	}
 
-	quantity, err := strconv.Atoi(r.URL.Query().Get("quantity"))
+	summary := h.Services.Cart.Quote(items, lines)
+	found := make([]string, 0, len(summary.Items))
+	for _, item := range summary.Items {
+		found = append(found, item.ItemID.String())
+	}
+	w.Header().Set("X-Cart-Item-Ids", strings.Join(found, ","))
+	w.Header().Set("Cache-Control", "no-store")
+	pages.CartBody(summary).Render(r.Context(), w)
+}
+
+// CartCheckout returns a receipt snapshot as JSON. Nothing is stored on the
+// server; the browser keeps the receipt in localStorage.
+func (h *Handler) CartCheckout(w http.ResponseWriter, r *http.Request) {
+	lines := parseCartLines(r.FormValue("state"))
+	items, ok := h.loadCartItems(w, r, lines)
+	if !ok {
+		return
+	}
+
+	receipt, err := h.Services.Receipts.Checkout(items, lines)
 	if err != nil {
-		http.Error(w, "Invalid quantity", http.StatusBadRequest)
-		return
-	}
-
-	if quantity <= 0 {
-		// Remove item
-		if err := h.Services.Cart.RemoveFromCart(r.Context(), session.UserID, itemID); err != nil {
-			http.Error(w, "Failed to remove item", http.StatusInternalServerError)
+		if errors.Is(err, services.ErrEmptyCart) {
+			writeJSONError(w, http.StatusBadRequest, "Your cart is empty")
 			return
 		}
-		w.WriteHeader(http.StatusOK)
+		http.Error(w, "Failed to place order", http.StatusInternalServerError)
 		return
 	}
 
-	if err := h.Services.Cart.UpdateQuantity(r.Context(), session.UserID, itemID, quantity); err != nil {
-		http.Error(w, "Failed to update quantity", http.StatusInternalServerError)
-		return
-	}
-
-	cartItem, err := h.Services.Cart.GetCartItem(r.Context(), session.UserID, itemID)
-	if err != nil {
-		http.Error(w, "Failed to get cart item", http.StatusInternalServerError)
-		return
-	}
-
-	pages.CartItem(*cartItem).Render(r.Context(), w)
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	json.NewEncoder(w).Encode(receipt)
 }
 
-func (h *Handler) CartRemove(w http.ResponseWriter, r *http.Request) {
-	session := auth.RequireUser(w, r)
-	if session == nil {
-		return
-	}
-
-	itemID, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		http.Error(w, "Invalid item ID", http.StatusBadRequest)
-		return
-	}
-
-	if err := h.Services.Cart.RemoveFromCart(r.Context(), session.UserID, itemID); err != nil {
-		http.Error(w, "Failed to remove item", http.StatusInternalServerError)
-		return
-	}
-
-	w.WriteHeader(http.StatusOK)
-}
-
-func (h *Handler) CartClear(w http.ResponseWriter, r *http.Request) {
-	session := auth.RequireUser(w, r)
-	if session == nil {
-		return
-	}
-
-	if err := h.Services.Cart.ClearCart(r.Context(), session.UserID); err != nil {
-		http.Error(w, "Failed to clear cart", http.StatusInternalServerError)
-		return
-	}
-
-	pages.CartEmpty().Render(r.Context(), w)
+func writeJSONError(w http.ResponseWriter, status int, message string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(map[string]string{"error": message})
 }
 
 func (h *Handler) MapLegend(w http.ResponseWriter, r *http.Request) {
@@ -161,6 +183,28 @@ func (h *Handler) MapLegend(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) MapLegendDefault(w http.ResponseWriter, r *http.Request) {
 	pages.MapLegendDefault().Render(r.Context(), w)
+}
+
+func (h *Handler) MapSearch(w http.ResponseWriter, r *http.Request) {
+	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	if query == "" {
+		pages.MapSearchResults(nil, "").Render(r.Context(), w)
+		return
+	}
+
+	mapID, err := uuid.Parse(r.URL.Query().Get("map_id"))
+	if err != nil {
+		http.Error(w, "Invalid map ID", http.StatusBadRequest)
+		return
+	}
+
+	results, err := h.Services.StoreMap.SearchProducts(r.Context(), mapID, query)
+	if err != nil {
+		http.Error(w, "Failed to search products", http.StatusInternalServerError)
+		return
+	}
+
+	pages.MapSearchResults(results, query).Render(r.Context(), w)
 }
 
 func (h *Handler) ItemPriceHistory(w http.ResponseWriter, r *http.Request) {
@@ -194,8 +238,9 @@ func (h *Handler) ItemReviews(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) ItemReviewSubmit(w http.ResponseWriter, r *http.Request) {
-	session := auth.RequireUser(w, r)
-	if session == nil {
+	authorID := guestIDFromRequest(r)
+	if authorID == uuid.Nil {
+		http.Error(w, "Missing browser id", http.StatusBadRequest)
 		return
 	}
 
@@ -222,86 +267,42 @@ func (h *Handler) ItemReviewSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	name := session.Name
+	name := strings.TrimSpace(r.FormValue("name"))
+	if utf8.RuneCountInString(name) > maxReviewNameLen {
+		h.renderReviews(w, r, itemID, "Names can be up to 100 characters")
+		return
+	}
 	if name == "" {
-		name = session.Username
+		name = "Guest"
 	}
 
-	if err := h.Services.Reviews.Upsert(r.Context(), itemID, session.UserID, name, rating, text); err != nil {
+	if err := h.Services.Reviews.Upsert(r.Context(), itemID, authorID, name, rating, text); err != nil {
 		http.Error(w, "Failed to save review", http.StatusInternalServerError)
 		return
 	}
 
-	w.Header().Set("HX-Trigger", `{"showToast": {"message": "Review saved", "type": "success"}}`)
+	h.toast(w, "Review saved", "success")
 	h.renderReviews(w, r, itemID, "")
 }
 
-func (h *Handler) MapSearch(w http.ResponseWriter, r *http.Request) {
-	query := strings.TrimSpace(r.URL.Query().Get("q"))
-	if query == "" {
-		pages.MapSearchResults(nil, "").Render(r.Context(), w)
-		return
-	}
-
-	mapID, err := uuid.Parse(r.URL.Query().Get("map_id"))
+// guestIDFromRequest reads the browser-local id that app.js sends with every
+// HTMX request. It identifies the review author without any server session.
+func guestIDFromRequest(r *http.Request) uuid.UUID {
+	id, err := uuid.Parse(r.Header.Get("X-Guest-Id"))
 	if err != nil {
-		http.Error(w, "Invalid map ID", http.StatusBadRequest)
-		return
+		return uuid.Nil
 	}
-
-	results, err := h.Services.StoreMap.SearchProducts(r.Context(), mapID, query)
-	if err != nil {
-		http.Error(w, "Failed to search products", http.StatusInternalServerError)
-		return
-	}
-
-	pages.MapSearchResults(results, query).Render(r.Context(), w)
+	return id
 }
 
-func (h *Handler) CartCheckout(w http.ResponseWriter, r *http.Request) {
-	session := auth.RequireUser(w, r)
-	if session == nil {
-		return
-	}
-
-	receipt, err := h.Services.Receipts.Checkout(r.Context(), session.UserID)
+func (h *Handler) renderReviews(w http.ResponseWriter, r *http.Request, itemID uuid.UUID, formError string) {
+	summary, err := h.Services.Reviews.ForItem(r.Context(), itemID, guestIDFromRequest(r))
 	if err != nil {
-		if errors.Is(err, services.ErrEmptyCart) {
-			h.toast(w, "Your cart is empty", "error")
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		http.Error(w, "Failed to place order", http.StatusInternalServerError)
+		http.Error(w, "Failed to load reviews", http.StatusInternalServerError)
 		return
 	}
 
-	w.Header().Set("HX-Redirect", "/account/receipts/"+receipt.ID.String())
-	w.WriteHeader(http.StatusOK)
-}
-
-func (h *Handler) ReceiptBuyAgain(w http.ResponseWriter, r *http.Request) {
-	session := auth.RequireUser(w, r)
-	if session == nil {
-		return
-	}
-
-	receiptID, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		http.Error(w, "Invalid receipt ID", http.StatusBadRequest)
-		return
-	}
-
-	if err := h.Services.Receipts.BuyAgain(r.Context(), session.UserID, receiptID); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			http.NotFound(w, r)
-			return
-		}
-		http.Error(w, "Failed to add items to cart", http.StatusInternalServerError)
-		return
-	}
-
-	w.Header().Set("HX-Redirect", "/cart")
-	w.WriteHeader(http.StatusOK)
+	pages.ReviewsSection(itemID.String(), summary, formError).Render(r.Context(), w)
 }
 
 func (h *Handler) toast(w http.ResponseWriter, message, kind string) {
@@ -313,250 +314,205 @@ func (h *Handler) toast(w http.ResponseWriter, message, kind string) {
 	}
 }
 
-func (h *Handler) WishlistCreate(w http.ResponseWriter, r *http.Request) {
-	session := auth.RequireUser(w, r)
-	if session == nil {
-		return
-	}
-
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form data", http.StatusBadRequest)
-		return
-	}
-
-	// Check the optional item before creating the list, so a bad item_id
-	// doesn't leave an empty list behind.
-	itemValue := r.FormValue("item_id")
-	var itemID uuid.UUID
-	if itemValue != "" {
-		parsed, err := uuid.Parse(itemValue)
-		if err != nil {
-			http.Error(w, "Invalid item ID", http.StatusBadRequest)
-			return
-		}
-		if _, err := h.Services.Items.GetByID(r.Context(), parsed); err != nil {
-			http.NotFound(w, r)
-			return
-		}
-		itemID = parsed
-	}
-
-	list, err := h.Services.Wishlists.Create(r.Context(), session.UserID, r.FormValue("name"))
-	if err != nil {
-		if errors.Is(err, services.ErrInvalidWishlistName) {
-			h.toast(w, err.Error(), "error")
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		http.Error(w, "Failed to create wishlist", http.StatusInternalServerError)
-		return
-	}
-
-	if itemValue == "" {
-		w.Header().Set("HX-Redirect", "/account/wishlists/"+list.ID.String())
-		w.WriteHeader(http.StatusOK)
-		return
-	}
-
-	if err := h.Services.Wishlists.AddItem(r.Context(), session.UserID, list.ID, itemID); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			http.NotFound(w, r)
-			return
-		}
-		http.Error(w, "Failed to add item", http.StatusInternalServerError)
-		return
-	}
-
-	lists, err := h.Services.Wishlists.ListForUser(r.Context(), session.UserID)
-	if err != nil {
-		http.Error(w, "Failed to load wishlists", http.StatusInternalServerError)
-		return
-	}
-
-	h.toast(w, "Added to "+list.Name, "success")
-	pages.WishlistPicker(itemID.String(), lists).Render(r.Context(), w)
+// wishlistInput mirrors one browser-local wishlist.
+type wishlistInput struct {
+	ID        string   `json:"id"`
+	Name      string   `json:"name"`
+	Items     []string `json:"items"`
+	ItemCount int      `json:"item_count"`
 }
 
-func (h *Handler) WishlistRename(w http.ResponseWriter, r *http.Request) {
-	session := auth.RequireUser(w, r)
-	if session == nil {
-		return
+func parseWishlistSummaries(raw string) []pages.WishlistSummary {
+	var input []wishlistInput
+	if err := json.Unmarshal([]byte(raw), &input); err != nil {
+		return nil
+	}
+	if len(input) > maxWishlists {
+		input = input[:maxWishlists]
 	}
 
-	wishlistID, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		http.Error(w, "Invalid wishlist ID", http.StatusBadRequest)
-		return
-	}
-
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form data", http.StatusBadRequest)
-		return
-	}
-
-	name := r.FormValue("name")
-	if err := h.Services.Wishlists.Rename(r.Context(), session.UserID, wishlistID, name); err != nil {
-		if errors.Is(err, services.ErrInvalidWishlistName) {
-			h.toast(w, err.Error(), "error")
-			w.WriteHeader(http.StatusNoContent)
-			return
+	lists := make([]pages.WishlistSummary, 0, len(input))
+	for _, list := range input {
+		if _, err := uuid.Parse(list.ID); err != nil {
+			continue
 		}
-		if errors.Is(err, pgx.ErrNoRows) {
-			http.NotFound(w, r)
-			return
+		name := strings.TrimSpace(list.Name)
+		if name == "" || utf8.RuneCountInString(name) > maxWishlistNameLen {
+			continue
 		}
-		http.Error(w, "Failed to rename wishlist", http.StatusInternalServerError)
-		return
+		count := list.ItemCount
+		if count < 0 {
+			count = 0
+		}
+		lists = append(lists, pages.WishlistSummary{ID: list.ID, Name: name, ItemCount: count})
 	}
-
-	h.toast(w, "List renamed", "success")
-	pages.WishlistHeader(strings.TrimSpace(name)).Render(r.Context(), w)
+	return lists
 }
 
-func (h *Handler) WishlistDelete(w http.ResponseWriter, r *http.Request) {
-	session := auth.RequireUser(w, r)
-	if session == nil {
-		return
+func parseItemIDs(values []string) []uuid.UUID {
+	if len(values) > maxWishlistItems {
+		values = values[:maxWishlistItems]
 	}
-
-	wishlistID, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		http.Error(w, "Invalid wishlist ID", http.StatusBadRequest)
-		return
-	}
-
-	if err := h.Services.Wishlists.Delete(r.Context(), session.UserID, wishlistID); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			http.NotFound(w, r)
-			return
+	ids := make([]uuid.UUID, 0, len(values))
+	seen := make(map[uuid.UUID]bool, len(values))
+	for _, value := range values {
+		id, err := uuid.Parse(value)
+		if err != nil || seen[id] {
+			continue
 		}
-		http.Error(w, "Failed to delete wishlist", http.StatusInternalServerError)
-		return
+		seen[id] = true
+		ids = append(ids, id)
 	}
-
-	w.Header().Set("HX-Redirect", "/account/wishlists")
-	w.WriteHeader(http.StatusOK)
+	return ids
 }
 
-func (h *Handler) WishlistAddItem(w http.ResponseWriter, r *http.Request) {
-	session := auth.RequireUser(w, r)
-	if session == nil {
+func (h *Handler) WishlistsRender(w http.ResponseWriter, r *http.Request) {
+	pages.WishlistsBody(parseWishlistSummaries(r.FormValue("lists"))).Render(r.Context(), w)
+}
+
+func (h *Handler) WishlistDetailRender(w http.ResponseWriter, r *http.Request) {
+	var input wishlistInput
+	if err := json.Unmarshal([]byte(r.FormValue("list")), &input); err != nil {
+		http.Error(w, "Invalid wishlist", http.StatusBadRequest)
+		return
+	}
+	if _, err := uuid.Parse(input.ID); err != nil {
+		http.Error(w, "Invalid wishlist", http.StatusBadRequest)
+		return
+	}
+	name := strings.TrimSpace(input.Name)
+	if name == "" || utf8.RuneCountInString(name) > maxWishlistNameLen {
+		http.Error(w, "Invalid wishlist name", http.StatusBadRequest)
 		return
 	}
 
-	wishlistID, err := uuid.Parse(chi.URLParam(r, "id"))
+	ids := parseItemIDs(input.Items)
+	items, err := h.Services.Items.GetByIDs(r.Context(), ids)
 	if err != nil {
-		http.Error(w, "Invalid wishlist ID", http.StatusBadRequest)
+		http.Error(w, "Failed to load wishlist items", http.StatusInternalServerError)
 		return
 	}
 
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form data", http.StatusBadRequest)
-		return
+	// Keep the order the items were added in, and drop items that no longer
+	// exist in the catalog.
+	byID := make(map[uuid.UUID]models.Item, len(items))
+	for _, item := range items {
+		byID[item.ID] = item
+	}
+	ordered := make([]models.Item, 0, len(items))
+	for _, id := range ids {
+		if item, ok := byID[id]; ok {
+			ordered = append(ordered, item)
+		}
 	}
 
+	pages.WishlistBody(pages.WishlistDetailView{ID: input.ID, Name: name, Items: ordered}).Render(r.Context(), w)
+}
+
+func (h *Handler) WishlistPickerRender(w http.ResponseWriter, r *http.Request) {
 	itemID, err := uuid.Parse(r.FormValue("item_id"))
 	if err != nil {
 		http.Error(w, "Invalid item ID", http.StatusBadRequest)
 		return
 	}
 
-	if err := h.Services.Wishlists.AddItem(r.Context(), session.UserID, wishlistID, itemID); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			http.NotFound(w, r)
-			return
-		}
-		http.Error(w, "Failed to add item", http.StatusInternalServerError)
-		return
-	}
-
-	lists, err := h.Services.Wishlists.ListForUser(r.Context(), session.UserID)
-	if err != nil {
-		http.Error(w, "Failed to load wishlists", http.StatusInternalServerError)
-		return
-	}
-
-	listName := ""
-	for _, list := range lists {
-		if list.ID == wishlistID {
-			listName = list.Name
-			break
-		}
-	}
-
-	h.toast(w, "Added to "+listName, "success")
-	pages.WishlistPicker(itemID.String(), lists).Render(r.Context(), w)
-}
-
-func (h *Handler) WishlistRemoveItem(w http.ResponseWriter, r *http.Request) {
-	session := auth.RequireUser(w, r)
-	if session == nil {
-		return
-	}
-
-	wishlistID, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		http.Error(w, "Invalid wishlist ID", http.StatusBadRequest)
-		return
-	}
-
-	itemID, err := uuid.Parse(chi.URLParam(r, "itemID"))
-	if err != nil {
-		http.Error(w, "Invalid item ID", http.StatusBadRequest)
-		return
-	}
-
-	if err := h.Services.Wishlists.RemoveItem(r.Context(), session.UserID, wishlistID, itemID); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			http.NotFound(w, r)
-			return
-		}
-		http.Error(w, "Failed to remove item", http.StatusInternalServerError)
-		return
-	}
-
-	w.WriteHeader(http.StatusOK)
-}
-
-func (h *Handler) WishlistPicker(w http.ResponseWriter, r *http.Request) {
-	session := auth.RequireUser(w, r)
-	if session == nil {
-		return
-	}
-
-	itemID, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		http.Error(w, "Invalid item ID", http.StatusBadRequest)
-		return
-	}
-
-	if r.URL.Query().Get("cancel") == "1" {
+	if r.FormValue("cancel") == "1" {
 		pages.WishlistButton(itemID.String()).Render(r.Context(), w)
 		return
 	}
 
-	lists, err := h.Services.Wishlists.ListForUser(r.Context(), session.UserID)
-	if err != nil {
-		http.Error(w, "Failed to load wishlists", http.StatusInternalServerError)
-		return
-	}
-
-	pages.WishlistPicker(itemID.String(), lists).Render(r.Context(), w)
+	pages.WishlistPicker(itemID.String(), parseWishlistSummaries(r.FormValue("lists"))).Render(r.Context(), w)
 }
 
-func (h *Handler) renderReviews(w http.ResponseWriter, r *http.Request, itemID uuid.UUID, formError string) {
-	session := auth.GetSession(r.Context())
-	userID := uuid.Nil
-	signedIn := session != nil
-	if session != nil {
-		userID = session.UserID
+// receiptInput mirrors one receipt snapshot from localStorage.
+type receiptInput struct {
+	ID        string             `json:"id"`
+	Amount    float64            `json:"amount"`
+	Subtotal  float64            `json:"subtotal"`
+	Tax       float64            `json:"tax"`
+	ItemCount int                `json:"item_count"`
+	CreatedAt string             `json:"created_at"`
+	Lines     []receiptLineInput `json:"lines"`
+}
+
+type receiptLineInput struct {
+	ItemID          string  `json:"item_id"`
+	Name            string  `json:"name"`
+	ImageLink       string  `json:"image_link"`
+	Quantity        int     `json:"quantity"`
+	PriceAtPurchase float64 `json:"price_at_purchase"`
+}
+
+func parseReceipt(input receiptInput) (*services.Receipt, bool) {
+	id, err := uuid.Parse(input.ID)
+	if err != nil {
+		return nil, false
+	}
+	createdAt, err := time.Parse(time.RFC3339, input.CreatedAt)
+	if err != nil {
+		return nil, false
 	}
 
-	summary, err := h.Services.Reviews.ForItem(r.Context(), itemID, userID)
-	if err != nil {
-		http.Error(w, "Failed to load reviews", http.StatusInternalServerError)
+	lines := make([]services.ReceiptLine, 0, len(input.Lines))
+	for _, line := range input.Lines {
+		if len(lines) >= maxReceiptLines {
+			break
+		}
+		itemID, err := uuid.Parse(line.ItemID)
+		if err != nil || line.Quantity < 1 {
+			continue
+		}
+		lines = append(lines, services.ReceiptLine{
+			ItemID:          itemID,
+			Name:            line.Name,
+			ImageLink:       line.ImageLink,
+			Quantity:        line.Quantity,
+			PriceAtPurchase: line.PriceAtPurchase,
+		})
+	}
+
+	return &services.Receipt{
+		ID:        id,
+		Amount:    input.Amount,
+		Subtotal:  input.Subtotal,
+		Tax:       input.Tax,
+		ItemCount: input.ItemCount,
+		CreatedAt: createdAt,
+		Lines:     lines,
+	}, true
+}
+
+func (h *Handler) ReceiptsRender(w http.ResponseWriter, r *http.Request) {
+	var input []receiptInput
+	if err := json.Unmarshal([]byte(r.FormValue("receipts")), &input); err != nil {
+		http.Error(w, "Invalid receipts", http.StatusBadRequest)
+		return
+	}
+	if len(input) > maxReceipts {
+		input = input[:maxReceipts]
+	}
+
+	receipts := make([]services.Receipt, 0, len(input))
+	for _, item := range input {
+		if receipt, ok := parseReceipt(item); ok {
+			receipts = append(receipts, *receipt)
+		}
+	}
+
+	pages.ReceiptsBody(receipts).Render(r.Context(), w)
+}
+
+func (h *Handler) ReceiptDetailRender(w http.ResponseWriter, r *http.Request) {
+	var input receiptInput
+	if err := json.Unmarshal([]byte(r.FormValue("receipt")), &input); err != nil {
+		http.Error(w, "Invalid receipt", http.StatusBadRequest)
+		return
+	}
+	receipt, ok := parseReceipt(input)
+	if !ok {
+		http.Error(w, "Invalid receipt", http.StatusBadRequest)
 		return
 	}
 
-	pages.ReviewsSection(itemID.String(), summary, signedIn, formError).Render(r.Context(), w)
+	pages.ReceiptBody(receipt).Render(r.Context(), w)
 }

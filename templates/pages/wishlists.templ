@@ -3,18 +3,32 @@ package pages
 import (
 	"fmt"
 
-	"github.com/rafa/go-shop/internal/services"
+	"github.com/rafa/go-shop/internal/models"
 	"github.com/rafa/go-shop/templates/layouts"
 )
 
-templ WishlistsPage(lists []services.Wishlist) {
+// WishlistSummary is the browser-local list shape the index and picker render.
+type WishlistSummary struct {
+	ID        string
+	Name      string
+	ItemCount int
+}
+
+// WishlistDetailView is the browser-local list plus catalog items.
+type WishlistDetailView struct {
+	ID    string
+	Name  string
+	Items []models.Item
+}
+
+templ WishlistsPage() {
 	@layouts.AppPage("Wishlists", "account") {
-		@WishlistsContent(lists)
+		@WishlistsContent()
 	}
 }
 
-templ WishlistsContent(lists []services.Wishlist) {
-	<div class="wishlists-page">
+templ WishlistsContent() {
+	<div class="wishlists-page" data-hydrate="wishlists">
 		<a
 			href="/account"
 			class="back-link"
@@ -28,42 +42,48 @@ templ WishlistsContent(lists []services.Wishlist) {
 
 		<h1>Wishlists</h1>
 
-		if len(lists) == 0 {
-			<p class="text-muted">No wishlists yet. Create one below.</p>
-		} else {
-			<ul class="wishlist-list">
-				for _, list := range lists {
-					<li class="wishlist-row">
-						<a
-							href={ templ.SafeURL("/account/wishlists/" + list.ID.String()) }
-							hx-get={ "/account/wishlists/" + list.ID.String() }
-							hx-target="#main-content"
-							hx-push-url="true"
-							hx-swap="innerHTML"
-						>
-							<span class="wishlist-name">{ list.Name }</span>
-							<span class="wishlist-count">{ fmt.Sprintf("%d items", list.ItemCount) }</span>
-						</a>
-					</li>
-				}
-			</ul>
-		}
-
-		<form class="wishlist-create" hx-post="/partials/wishlists">
-			<input type="text" name="name" class="form-input" placeholder="New wishlist name" required/>
-			<button type="submit" class="btn btn-primary">Create list</button>
-		</form>
+		<div id="wishlists-content"></div>
 	</div>
 }
 
-templ WishlistPage(detail *services.WishlistDetail) {
-	@layouts.AppPage(detail.Name, "account") {
-		@WishlistContent(detail)
+// WishlistsBody is rendered by POST /partials/wishlists/render from the
+// browser's localStorage lists.
+templ WishlistsBody(lists []WishlistSummary) {
+	if len(lists) == 0 {
+		<p class="text-muted">No wishlists yet. Create one below.</p>
+	} else {
+		<ul class="wishlist-list">
+			for _, list := range lists {
+				<li class="wishlist-row">
+					<a
+						href={ templ.SafeURL("/account/wishlists/" + list.ID) }
+						hx-get={ "/account/wishlists/" + list.ID }
+						hx-target="#main-content"
+						hx-push-url="true"
+						hx-swap="innerHTML"
+					>
+						<span class="wishlist-name">{ list.Name }</span>
+						<span class="wishlist-count">{ fmt.Sprintf("%d items", list.ItemCount) }</span>
+					</a>
+				</li>
+			}
+		</ul>
+	}
+
+	<form class="wishlist-create" data-wishlist-create hx-boost="false">
+		<input type="text" name="name" class="form-input" placeholder="New wishlist name" maxlength="100" required/>
+		<button type="submit" class="btn btn-primary">Create list</button>
+	</form>
+}
+
+templ WishlistPage(id string) {
+	@layouts.AppPage("Wishlist", "account") {
+		@WishlistContent(id)
 	}
 }
 
-templ WishlistContent(detail *services.WishlistDetail) {
-	<div class="wishlist-page">
+templ WishlistContent(id string) {
+	<div class="wishlist-page" data-hydrate="wishlist" data-wishlist-id={ id }>
 		<a
 			href="/account/wishlists"
 			class="back-link"
@@ -75,72 +95,68 @@ templ WishlistContent(detail *services.WishlistDetail) {
 			Back
 		</a>
 
-		@WishlistHeader(detail.Name)
-
-		<form
-			class="wishlist-rename"
-			hx-patch={ "/partials/wishlists/" + detail.ID.String() }
-			hx-target="#wishlist-header"
-			hx-swap="outerHTML"
-		>
-			<input type="text" name="name" class="form-input" value={ detail.Name } required/>
-			<button type="submit" class="btn btn-secondary">Rename</button>
-		</form>
-
-		if len(detail.Items) == 0 {
-			<p class="text-muted">This list has no items yet.</p>
-		} else {
-			<ul class="wishlist-items">
-				for _, item := range detail.Items {
-					<li class="wishlist-item" id={ "wishlist-item-" + item.ID.String() }>
-						<div class="wishlist-item-image">
-							<a
-								href={ templ.SafeURL("/item/" + item.ID.String() + "?from=account") }
-								hx-get={ "/item/" + item.ID.String() + "?from=account" }
-								hx-target="#main-content"
-								hx-push-url="true"
-								hx-swap="innerHTML"
-							>
-								if item.ImageLink.Valid && item.ImageLink.String != "" {
-									<img src={ item.ImageLink.String } alt={ item.Name } loading="lazy"/>
-								} else {
-									<div class="wishlist-item-placeholder"></div>
-								}
-							</a>
-						</div>
-						<div class="wishlist-item-info">
-							<a
-								href={ templ.SafeURL("/item/" + item.ID.String() + "?from=account") }
-								hx-get={ "/item/" + item.ID.String() + "?from=account" }
-								hx-target="#main-content"
-								hx-push-url="true"
-								hx-swap="innerHTML"
-							>
-								{ item.Name }
-							</a>
-							<span class="wishlist-item-price">{ fmt.Sprintf("$%.2f", item.Price) }</span>
-						</div>
-						<button
-							class="btn btn-ghost btn-sm"
-							hx-delete={ "/partials/wishlists/" + detail.ID.String() + "/items/" + item.ID.String() }
-							hx-target={ "#wishlist-item-" + item.ID.String() }
-							hx-swap="outerHTML"
-						>
-							Remove
-						</button>
-					</li>
-				}
-			</ul>
-		}
-
-		<button
-			class="btn btn-danger"
-			hx-delete={ "/partials/wishlists/" + detail.ID.String() }
-			hx-confirm="Delete this list?"
-		>
-			Delete list
-		</button>
+		<div id="wishlist-content"></div>
 	</div>
+}
+
+// WishlistBody is rendered by POST /partials/wishlists/detail from the
+// browser-local list.
+templ WishlistBody(detail WishlistDetailView) {
+	@WishlistHeader(detail.Name)
+
+	<form class="wishlist-rename" data-wishlist-rename={ detail.ID } hx-boost="false">
+		<input type="text" name="name" class="form-input" value={ detail.Name } maxlength="100" required/>
+		<button type="submit" class="btn btn-secondary">Rename</button>
+	</form>
+
+	if len(detail.Items) == 0 {
+		<p class="text-muted">This list has no items yet.</p>
+	} else {
+		<ul class="wishlist-items">
+			for _, item := range detail.Items {
+				<li class="wishlist-item" id={ "wishlist-item-" + item.ID.String() }>
+					<div class="wishlist-item-image">
+						<a
+							href={ templ.SafeURL("/item/" + item.ID.String() + "?from=account") }
+							hx-get={ "/item/" + item.ID.String() + "?from=account" }
+							hx-target="#main-content"
+							hx-push-url="true"
+							hx-swap="innerHTML"
+						>
+							if item.ImageLink.Valid && item.ImageLink.String != "" {
+								<img src={ item.ImageLink.String } alt={ item.Name } loading="lazy"/>
+							} else {
+								<div class="wishlist-item-placeholder"></div>
+							}
+						</a>
+					</div>
+					<div class="wishlist-item-info">
+						<a
+							href={ templ.SafeURL("/item/" + item.ID.String() + "?from=account") }
+							hx-get={ "/item/" + item.ID.String() + "?from=account" }
+							hx-target="#main-content"
+							hx-push-url="true"
+							hx-swap="innerHTML"
+						>
+							{ item.Name }
+						</a>
+						<span class="wishlist-item-price">{ fmt.Sprintf("$%.2f", item.Price) }</span>
+					</div>
+					<button
+						class="btn btn-ghost btn-sm"
+						data-wishlist-remove={ detail.ID }
+						data-item-id={ item.ID.String() }
+					>
+						Remove
+					</button>
+				</li>
+			}
+		</ul>
+	}
+
+	<button class="btn btn-danger" data-wishlist-delete={ detail.ID }>
+		Delete list
+	</button>
 }
 
 templ WishlistHeader(name string) {
@@ -148,18 +164,13 @@ templ WishlistHeader(name string) {
 }
 
 templ WishlistButton(itemID string) {
-	<button
-		class="btn btn-secondary"
-		hx-get={ "/partials/item/" + itemID + "/wishlist-picker" }
-		hx-target="#item-wishlist"
-		hx-swap="innerHTML"
-	>
+	<button class="btn btn-secondary" data-wishlist-open={ itemID }>
 		Add to wishlist
 	</button>
 }
 
-templ WishlistPicker(itemID string, lists []services.Wishlist) {
-	<div class="wishlist-picker">
+templ WishlistPicker(itemID string, lists []WishlistSummary) {
+	<div class="wishlist-picker" data-picker-item={ itemID }>
 		<p class="wishlist-picker-title">Add to wishlist</p>
 
 		if len(lists) == 0 {
@@ -168,38 +179,20 @@ templ WishlistPicker(itemID string, lists []services.Wishlist) {
 			for _, list := range lists {
 				<button
 					class="btn btn-primary btn-block"
-					hx-post={ "/partials/wishlists/" + list.ID.String() + "/items" }
-					hx-vals={ pickerVals(itemID) }
-					hx-target="#item-wishlist"
-					hx-swap="innerHTML"
+					data-wishlist-add={ list.ID }
 				>
 					{ list.Name }
 				</button>
 			}
 		}
 
-		<form
-			class="wishlist-create"
-			hx-post="/partials/wishlists"
-			hx-target="#item-wishlist"
-			hx-swap="innerHTML"
-		>
-			<input type="hidden" name="item_id" value={ itemID }/>
-			<input type="text" name="name" class="form-input" placeholder="New wishlist name" required/>
+		<form class="wishlist-create" data-wishlist-create-from-picker hx-boost="false">
+			<input type="text" name="name" class="form-input" placeholder="New wishlist name" maxlength="100" required/>
 			<button type="submit" class="btn btn-secondary btn-block">Create list</button>
 		</form>
 
-		<button
-			class="btn btn-ghost btn-block"
-			hx-get={ "/partials/item/" + itemID + "/wishlist-picker?cancel=1" }
-			hx-target="#item-wishlist"
-			hx-swap="innerHTML"
-		>
+		<button class="btn btn-ghost btn-block" data-wishlist-cancel>
 			Cancel
 		</button>
 	</div>
-}
-
-func pickerVals(itemID string) string {
-	return `{"item_id":"` + itemID + `"}`
 }

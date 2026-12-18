@@ -43,11 +43,7 @@ templ ScanResultItem(item models.Item) {
 			}
 			<span class="scan-item-price">{ fmt.Sprintf("$%.2f", item.Price) }</span>
 		</div>
-		<button
-			class="btn btn-primary btn-block"
-			hx-post={ "/partials/cart/add?item_id=" + item.ID.String() }
-			hx-swap="none"
-		>
+		<button class="btn btn-primary btn-block" data-add-to-cart={ item.ID.String() }>
 			Add to Cart
 		</button>
 	</div>

@@ -1,119 +1,57 @@
 package services
 
 import (
-	"context"
-
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/rafa/go-shop/internal/models"
 )
 
 const TaxRate = 0.0825 // 8.25%
 
+// CartLine is one line of the browser-local cart.
+type CartLine struct {
+	ItemID   uuid.UUID `json:"item_id"`
+	Quantity int       `json:"quantity"`
+}
+
+// CartService prices a guest cart. The cart itself lives in the browser's
+// localStorage; this service only turns catalog items plus local quantities
+// into the summary the cart templates render.
 type CartService struct {
-	pool    *pgxpool.Pool
 	taxRate float64
 }
 
-func NewCartService(pool *pgxpool.Pool) *CartService {
-	return &CartService{
-		pool:    pool,
-		taxRate: TaxRate,
-	}
+func NewCartService() *CartService {
+	return &CartService{taxRate: TaxRate}
 }
 
-func (s *CartService) GetCart(ctx context.Context, userID uuid.UUID) (*models.CartSummary, error) {
-	rows, err := s.pool.Query(ctx, `
-		SELECT ci.id, ci.user_id, ci.item_id, ci.quantity, ci.created_at,
-		       i.name, i.price, COALESCE(i.image_link, ''), i.promo
-		FROM cart_items ci
-		JOIN items i ON ci.item_id = i.id
-		WHERE ci.user_id = $1
-		ORDER BY ci.created_at DESC
-	`, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var items []models.CartItem
-	var subtotal float64
-
-	for rows.Next() {
-		var item models.CartItem
-		err := rows.Scan(
-			&item.ID, &item.UserID, &item.ItemID, &item.Quantity, &item.CreatedAt,
-			&item.ItemName, &item.ItemPrice, &item.ItemImageLink, &item.ItemPromo,
-		)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, item)
-		subtotal += item.ItemPrice * float64(item.Quantity)
-	}
-
-	tax := subtotal * s.taxRate
-	total := subtotal + tax
-
-	var count int
+// Quote builds the cart summary for lines. Unknown items and non-positive
+// quantities are ignored.
+func (s *CartService) Quote(items []models.Item, lines []CartLine) *models.CartSummary {
+	byID := make(map[uuid.UUID]models.Item, len(items))
 	for _, item := range items {
-		count += item.Quantity
+		byID[item.ID] = item
 	}
 
-	return &models.CartSummary{
-		Items:    items,
-		Subtotal: subtotal,
-		Tax:      tax,
-		Total:    total,
-		Count:    count,
-	}, nil
-}
-
-func (s *CartService) AddToCart(ctx context.Context, userID, itemID uuid.UUID, quantity int) error {
-	_, err := s.pool.Exec(ctx, `
-		INSERT INTO cart_items (user_id, item_id, quantity)
-		VALUES ($1, $2, $3)
-		ON CONFLICT (user_id, item_id)
-		DO UPDATE SET quantity = cart_items.quantity + EXCLUDED.quantity
-	`, userID, itemID, quantity)
-	return err
-}
-
-func (s *CartService) UpdateQuantity(ctx context.Context, userID, itemID uuid.UUID, quantity int) error {
-	if quantity <= 0 {
-		return s.RemoveFromCart(ctx, userID, itemID)
+	summary := &models.CartSummary{Items: []models.CartItem{}}
+	for _, line := range lines {
+		item, ok := byID[line.ItemID]
+		if !ok || line.Quantity < 1 {
+			continue
+		}
+		cartItem := models.CartItem{
+			ItemID:        item.ID,
+			Quantity:      line.Quantity,
+			ItemName:      item.Name,
+			ItemPrice:     item.Price,
+			ItemImageLink: item.ImageLink.String,
+			ItemPromo:     item.Promo,
+		}
+		summary.Items = append(summary.Items, cartItem)
+		summary.Subtotal += cartItem.ItemPrice * float64(cartItem.Quantity)
+		summary.Count += cartItem.Quantity
 	}
 
-	_, err := s.pool.Exec(ctx, `
-		UPDATE cart_items SET quantity = $3 WHERE user_id = $1 AND item_id = $2
-	`, userID, itemID, quantity)
-	return err
-}
-
-func (s *CartService) RemoveFromCart(ctx context.Context, userID, itemID uuid.UUID) error {
-	_, err := s.pool.Exec(ctx, `DELETE FROM cart_items WHERE user_id = $1 AND item_id = $2`, userID, itemID)
-	return err
-}
-
-func (s *CartService) ClearCart(ctx context.Context, userID uuid.UUID) error {
-	_, err := s.pool.Exec(ctx, `DELETE FROM cart_items WHERE user_id = $1`, userID)
-	return err
-}
-
-func (s *CartService) GetCartItem(ctx context.Context, userID, itemID uuid.UUID) (*models.CartItem, error) {
-	var item models.CartItem
-	err := s.pool.QueryRow(ctx, `
-		SELECT ci.id, ci.user_id, ci.item_id, ci.quantity, ci.created_at,
-		       i.name, i.price, COALESCE(i.image_link, ''), i.promo
-		FROM cart_items ci
-		JOIN items i ON ci.item_id = i.id
-		WHERE ci.user_id = $1 AND ci.item_id = $2
-	`, userID, itemID).Scan(
-		&item.ID, &item.UserID, &item.ItemID, &item.Quantity, &item.CreatedAt,
-		&item.ItemName, &item.ItemPrice, &item.ItemImageLink, &item.ItemPromo,
-	)
-	if err != nil {
-		return nil, err
-	}
-	return &item, nil
+	summary.Tax = summary.Subtotal * s.taxRate
+	summary.Total = summary.Subtotal + summary.Tax
+	return summary
 }

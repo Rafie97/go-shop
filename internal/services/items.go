@@ -73,6 +73,35 @@ func (s *ItemsService) GetByBarcode(ctx context.Context, barcode string) (*model
 	return &item, nil
 }
 
+// GetByIDs returns the items whose IDs are in ids. Unknown IDs are omitted.
+func (s *ItemsService) GetByIDs(ctx context.Context, ids []uuid.UUID) ([]models.Item, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, barcode, name, category, image_link, price, promo, stock, is_recipe, created_at, updated_at
+		FROM items WHERE id = ANY($1)
+	`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var items []models.Item
+	for rows.Next() {
+		var item models.Item
+		if err := rows.Scan(
+			&item.ID, &item.Barcode, &item.Name, &item.Category, &item.ImageLink,
+			&item.Price, &item.Promo, &item.Stock, &item.IsRecipe, &item.CreatedAt, &item.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
 func (s *ItemsService) GetPromos(ctx context.Context) ([]models.Item, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT id, barcode, name, category, image_link, price, promo, stock, is_recipe, created_at, updated_at

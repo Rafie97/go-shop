@@ -62,22 +62,6 @@ func (m *Middleware) RequireAuth(next http.Handler) http.Handler {
 	})
 }
 
-// RequireUser returns the current session. For guests it redirects to
-// /login (using HX-Redirect for HTMX requests) and returns nil; the caller
-// must return immediately when it gets nil.
-func RequireUser(w http.ResponseWriter, r *http.Request) *SessionData {
-	if s := GetSession(r.Context()); s != nil {
-		return s
-	}
-	if r.Header.Get("HX-Request") == "true" {
-		w.Header().Set("HX-Redirect", "/login")
-		w.WriteHeader(http.StatusOK)
-		return nil
-	}
-	http.Redirect(w, r, "/login", http.StatusSeeOther)
-	return nil
-}
-
 // RequireAdmin checks for admin role
 func (m *Middleware) RequireAdmin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
