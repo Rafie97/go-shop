@@ -359,6 +359,14 @@ func (h *Handler) MapSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Same bounds as the editor's Resize validation. Without this, a payload
+	// with missing dimensions (0x0) would pass every aisle through the bounds
+	// filter below and wipe the whole map.
+	if mapInput.Width < 5 || mapInput.Width > 50 || mapInput.Height < 5 || mapInput.Height > 50 {
+		http.Error(w, "Invalid map dimensions", http.StatusBadRequest)
+		return
+	}
+
 	input := services.SaveMapInput{
 		StoreID: "main",
 		Width:   mapInput.Width,

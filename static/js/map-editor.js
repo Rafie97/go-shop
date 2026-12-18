@@ -79,6 +79,8 @@ function resizeGrid() {
   const grid = document.getElementById('map-editor-grid');
   grid.style.setProperty('--cols', width);
   grid.style.setProperty('--rows', height);
+  grid.dataset.cols = width;
+  grid.dataset.rows = height;
 
   closeAislePanel();
 
@@ -132,8 +134,14 @@ function resizeGrid() {
 
 function updateMapData() {
   const grid = document.getElementById('map-editor-grid');
-  const width = parseInt(getComputedStyle(grid).getPropertyValue('--cols'));
-  const height = parseInt(getComputedStyle(grid).getPropertyValue('--rows'));
+  // Read the dimensions from the data attributes: they are server-rendered
+  // and kept in sync by resizeGrid. The CSS variables are applied later by
+  // app.js, so they can still be empty during the first DOMContentLoaded.
+  const width = parseInt(grid.dataset.cols, 10);
+  const height = parseInt(grid.dataset.rows, 10);
+  if (!width || !height) {
+    return;
+  }
 
   const aisles = [];
   const walls = [];

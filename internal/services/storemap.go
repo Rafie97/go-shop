@@ -128,6 +128,10 @@ type gridCoord struct {
 // ON DELETE CASCADE). Each submitted aisle's item list replaces that aisle's
 // products. Aisle labels are auto-numbered 1..N ordered by row, left to right.
 func (s *StoreMapService) SaveMap(ctx context.Context, input SaveMapInput) error {
+	if input.Width < 5 || input.Width > 50 || input.Height < 5 || input.Height > 50 {
+		return fmt.Errorf("invalid map dimensions: %dx%d", input.Width, input.Height)
+	}
+
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
