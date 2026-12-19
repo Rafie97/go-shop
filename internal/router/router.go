@@ -225,7 +225,7 @@ func New(h *handlers.Handlers, guest *guestid.Signer) http.Handler {
 	r.Route("/partials", func(r chi.Router) {
 		r.Get("/scan-result", h.Partials.ScanResult)
 		r.With(h.PublicPosts.HTTP).Post("/cart/render", h.Partials.CartRender)
-		r.With(h.PublicPosts.HTTP).Post("/cart/checkout", h.Partials.CartCheckout)
+		r.With(h.OrderPosts.HTTP).Post("/cart/checkout", h.Partials.CartCheckout)
 		r.Get("/map-legend", h.Partials.MapLegend)
 		r.Get("/map-legend-default", h.Partials.MapLegendDefault)
 		r.Get("/map-search", h.Partials.MapSearch)
@@ -279,6 +279,12 @@ func New(h *handlers.Handlers, guest *guestid.Signer) http.Handler {
 
 			// Preview
 			r.Get("/preview", h.Admin.Preview)
+
+			// Customer orders (admins and managers).
+			r.Get("/orders", h.Admin.Orders)
+			r.Get("/orders/{id}", h.Admin.Order)
+			r.Post("/orders/{id}/done", h.Admin.OrderDone)
+			r.Post("/orders/{id}/cancel", h.Admin.OrderCancel)
 
 			// Review moderation (admins and managers).
 			r.Get("/reviews", h.Admin.Reviews)

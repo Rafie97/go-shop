@@ -3,6 +3,7 @@ package partials
 import (
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -11,9 +12,11 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/rafa/go-shop/internal/auth"
 	"github.com/rafa/go-shop/internal/config"
 	"github.com/rafa/go-shop/internal/models"
+	"github.com/rafa/go-shop/internal/reqinfo"
 	"github.com/rafa/go-shop/internal/services"
 	"github.com/rafa/go-shop/templates/pages"
 )
@@ -21,13 +24,13 @@ import (
 // Limits for the JSON state the browser sends from localStorage. They keep a
 // malformed or hostile request from turning into unbounded work.
 const (
-	maxCartLines      = 200
-	maxCartQuantity   = 999
-	maxWishlists      = 100
-	maxWishlistItems  = 500
-	maxReceipts       = 100
-	maxReceiptLines   = 500
-	maxReviewNameLen  = 100
+	maxCartLines       = 200
+	maxCartQuantity    = 999
+	maxWishlists       = 100
+	maxWishlistItems   = 500
+	maxReceipts        = 100
+	maxReceiptLines    = 500
+	maxReviewNameLen   = 100
 	maxWishlistNameLen = 100
 )
 
@@ -137,9 +140,28 @@ func (h *Handler) CartRender(w http.ResponseWriter, r *http.Request) {
 	pages.CartBody(summary).Render(r.Context(), w)
 }
 
-// CartCheckout returns a receipt snapshot as JSON. Nothing is stored on the
-// server; the browser keeps the receipt in localStorage.
+// CartCheckout stores the cart as an unpaid order at current catalog prices and
+// returns the receipt as JSON for the browser's localStorage. checkout_key is a
+// random UUID the browser reuses for retries of the same checkout, so a double
+// tap or a lost response never creates a second order.
 func (h *Handler) CartCheckout(w http.ResponseWriter, r *http.Request) {
+	key, err := uuid.Parse(r.FormValue("checkout_key"))
+	if err != nil || key == uuid.Nil {
+		writeJSONError(w, http.StatusBadRequest, "Please reload the page and try again")
+		return
+	}
+	// Answer retries before pricing: the items may have changed since.
+	existing, err := h.Services.Orders.FindByCheckoutKey(r.Context(), key)
+	if err == nil {
+		writeReceipt(w, existing)
+		return
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		log.Printf("checkout: looking up order: %v", err)
+		writeJSONError(w, http.StatusInternalServerError, "Could not place the order")
+		return
+	}
+
 	lines := parseCartLines(r.FormValue("state"))
 	items, ok := h.loadCartItems(w, r, lines)
 	if !ok {
@@ -152,10 +174,25 @@ func (h *Handler) CartCheckout(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, http.StatusBadRequest, "Your cart is empty")
 			return
 		}
-		http.Error(w, "Failed to place order", http.StatusInternalServerError)
+		writeJSONError(w, http.StatusInternalServerError, "Could not place the order")
 		return
 	}
 
+	placed, err := h.Services.Orders.Place(r.Context(), reqinfo.Get(r.Context()).GuestID, key, receipt)
+	switch {
+	case errors.Is(err, services.ErrTooManyGuestOrders):
+		writeJSONError(w, http.StatusTooManyRequests, "You already have several open orders. Please pay for those at the till first.")
+	case errors.Is(err, services.ErrTooManyOrders):
+		writeJSONError(w, http.StatusTooManyRequests, "The shop has too many open orders right now. Please ask at the till.")
+	case err != nil:
+		log.Printf("checkout: storing order: %v", err)
+		writeJSONError(w, http.StatusInternalServerError, "Could not place the order")
+	default:
+		writeReceipt(w, placed)
+	}
+}
+
+func writeReceipt(w http.ResponseWriter, receipt *services.Receipt) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	json.NewEncoder(w).Encode(receipt)
@@ -430,13 +467,14 @@ func (h *Handler) WishlistPickerRender(w http.ResponseWriter, r *http.Request) {
 
 // receiptInput mirrors one receipt snapshot from localStorage.
 type receiptInput struct {
-	ID        string             `json:"id"`
-	Amount    float64            `json:"amount"`
-	Subtotal  float64            `json:"subtotal"`
-	Tax       float64            `json:"tax"`
-	ItemCount int                `json:"item_count"`
-	CreatedAt string             `json:"created_at"`
-	Lines     []receiptLineInput `json:"lines"`
+	ID          string             `json:"id"`
+	OrderNumber int64              `json:"order_number"`
+	Amount      float64            `json:"amount"`
+	Subtotal    float64            `json:"subtotal"`
+	Tax         float64            `json:"tax"`
+	ItemCount   int                `json:"item_count"`
+	CreatedAt   string             `json:"created_at"`
+	Lines       []receiptLineInput `json:"lines"`
 }
 
 type receiptLineInput struct {
@@ -476,13 +514,14 @@ func parseReceipt(input receiptInput) (*services.Receipt, bool) {
 	}
 
 	return &services.Receipt{
-		ID:        id,
-		Amount:    input.Amount,
-		Subtotal:  input.Subtotal,
-		Tax:       input.Tax,
-		ItemCount: input.ItemCount,
-		CreatedAt: createdAt,
-		Lines:     lines,
+		ID:          id,
+		OrderNumber: max(input.OrderNumber, 0),
+		Amount:      input.Amount,
+		Subtotal:    input.Subtotal,
+		Tax:         input.Tax,
+		ItemCount:   input.ItemCount,
+		CreatedAt:   createdAt,
+		Lines:       lines,
 	}, true
 }
 

@@ -10,9 +10,11 @@ const GOSHOP_KEYS = {
   receipts: 'goshop.receipts.v1',
   guestId: 'goshop.guestId.v1',
   name: 'goshop.name.v1',
+  checkout: 'goshop.checkout.v1',
 };
 
 const GOSHOP_MAX_QTY = 999;
+const GOSHOP_CHECKOUT_KEY_MS = 15 * 60 * 1000;
 
 // ---------- storage helpers ----------
 
@@ -74,6 +76,8 @@ function readCart() {
 
 function writeCart(cart) {
   writeLocal(GOSHOP_KEYS.cart, cart);
+  // A changed cart is a new order.
+  localStorage.removeItem(GOSHOP_KEYS.checkout);
 }
 
 function findCartLine(cart, itemID) {
@@ -145,7 +149,44 @@ async function renderCart() {
   container.innerHTML = html;
 }
 
+// checkoutKey identifies one checkout. Retrying an unchanged cart soon after a
+// lost response (or from another tab) sends the same key, and the server then
+// returns the order it already stored instead of creating a second one.
+function checkoutKey() {
+  const saved = readLocal(GOSHOP_KEYS.checkout, null);
+  const age = saved ? Date.now() - saved.at : -1;
+  if (saved && typeof saved.key === 'string' && age >= 0 && age < GOSHOP_CHECKOUT_KEY_MS) {
+    return saved.key;
+  }
+  const key = newID();
+  writeLocal(GOSHOP_KEYS.checkout, { key, at: Date.now() });
+  return key;
+}
+
+let checkoutBusy = false;
+
 async function checkoutCart() {
+  if (checkoutBusy) return;
+  checkoutBusy = true;
+  try {
+    await placeOrder();
+  } finally {
+    checkoutBusy = false;
+  }
+}
+
+async function checkoutErrorMessage(res) {
+  try {
+    const body = await res.json();
+    if (body && typeof body.error === 'string') return body.error;
+  } catch (err) {
+    // Not JSON: the rate limiter answers in plain text.
+  }
+  if (res.status === 429) return 'Too many tries. Wait a minute and try again.';
+  return 'Could not place the order';
+}
+
+async function placeOrder() {
   const cart = readCart();
   if (cart.length === 0) {
     showToast('Your cart is empty', 'error');
@@ -155,8 +196,14 @@ async function checkoutCart() {
 
   let receipt;
   try {
-    const res = await postForm('/partials/cart/checkout', { state: JSON.stringify(cart) });
-    if (!res.ok) throw new Error('checkout failed');
+    const res = await postForm('/partials/cart/checkout', {
+      state: JSON.stringify(cart),
+      checkout_key: checkoutKey(),
+    });
+    if (!res.ok) {
+      showToast(await checkoutErrorMessage(res), 'error');
+      return;
+    }
     receipt = await res.json();
   } catch (err) {
     console.error(err);
@@ -164,7 +211,7 @@ async function checkoutCart() {
     return;
   }
 
-  const receipts = readReceipts();
+  const receipts = readReceipts().filter((entry) => entry.id !== receipt.id);
   receipts.unshift(receipt);
   writeReceipts(receipts);
   writeCart([]);

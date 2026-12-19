@@ -9,6 +9,9 @@ templ Sidebar(active string, userName string, userRole string) {
 			@sidebarLink("dashboard", "Dashboard", active) {
 				@iconDashboard()
 			}
+			@sidebarLink("orders", "Orders", active) {
+				@iconOrders()
+			}
 			@sidebarLink("inventory", "Inventory", active) {
 				@iconPackage()
 			}
@@ -60,6 +63,14 @@ templ iconDashboard() {
 		<rect x="14" y="3" width="7" height="5"></rect>
 		<rect x="14" y="12" width="7" height="9"></rect>
 		<rect x="3" y="16" width="7" height="5"></rect>
+	</svg>
+}
+
+templ iconOrders() {
+	<svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+		<path d="M5 2h14v20l-3.5-2-3.5 2-3.5-2L5 22z"></path>
+		<line x1="9" y1="8" x2="15" y2="8"></line>
+		<line x1="9" y1="12" x2="15" y2="12"></line>
 	</svg>
 }
 

@@ -162,6 +162,33 @@ CREATE TABLE IF NOT EXISTS recipe_ingredients (
     UNIQUE(recipe_id, ingredient_item_id)
 );
 
+-- Guest orders. Names and prices are copied, and item_id deliberately has no
+-- foreign key, so editing or deleting an item never changes an old order.
+CREATE TABLE IF NOT EXISTS orders (
+    id UUID PRIMARY KEY,
+    order_number BIGINT GENERATED ALWAYS AS IDENTITY (START WITH 1001) UNIQUE,
+    checkout_key UUID NOT NULL UNIQUE,
+    guest_id TEXT,
+    status VARCHAR(20) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'done', 'cancelled')),
+    subtotal NUMERIC(18, 2) NOT NULL,
+    tax NUMERIC(18, 2) NOT NULL,
+    total NUMERIC(18, 2) NOT NULL,
+    item_count INTEGER NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    closed_at TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS order_items (
+    order_id UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    item_id UUID NOT NULL,
+    name TEXT NOT NULL,
+    image_link TEXT NOT NULL DEFAULT '',
+    quantity INTEGER NOT NULL,
+    unit_price NUMERIC(10, 2) NOT NULL,
+    PRIMARY KEY (order_id, position)
+);
+
 -- App settings (for setup status, etc)
 CREATE TABLE IF NOT EXISTS app_settings (
     key VARCHAR(255) PRIMARY KEY,
@@ -183,3 +210,4 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_reviews_item_reviewer ON reviews(item_id, 
 CREATE INDEX IF NOT EXISTS idx_wishlists_user ON wishlists(user_id);
 CREATE INDEX IF NOT EXISTS idx_receipts_user ON receipts(user_id);
 CREATE INDEX IF NOT EXISTS idx_aisle_products_item ON aisle_products(item_id);
+CREATE INDEX IF NOT EXISTS idx_orders_open ON orders(created_at) WHERE status = 'open';

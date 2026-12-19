@@ -59,6 +59,7 @@ func main() {
 	h.Auth.LoginGuard.StartJanitor(cleanupCtx, time.Minute)
 	h.PublicPosts.StartJanitor(cleanupCtx, time.Minute)
 	h.ReviewPosts.StartJanitor(cleanupCtx, time.Minute)
+	h.OrderPosts.StartJanitor(cleanupCtx, time.Minute)
 	go func() {
 		prune := func() {
 			if err := h.Auth.Sessions.Cleanup(cleanupCtx); err != nil && cleanupCtx.Err() == nil {

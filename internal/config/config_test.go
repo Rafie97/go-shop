@@ -68,11 +68,13 @@ func TestRateLimitDefaultsAndOverrides(t *testing.T) {
 
 	t.Setenv("RATE_LIMIT_PUBLIC_IP", "50")
 	t.Setenv("RATE_LIMIT_REVIEW_IP", "12")
+	t.Setenv("RATE_LIMIT_ORDER_IP", "40")
 	cfg, err = Load()
 	if err != nil {
 		t.Fatalf("Load error with overrides: %v", err)
 	}
-	if cfg.RateLimits.PublicPostPerIP != 50 || cfg.RateLimits.ReviewPerIP != 12 {
+	if cfg.RateLimits.PublicPostPerIP != 50 || cfg.RateLimits.ReviewPerIP != 12 ||
+		cfg.RateLimits.OrderPerGuest != 5 || cfg.RateLimits.OrderPerIP != 40 {
 		t.Fatalf("overrides not applied: %+v", cfg.RateLimits)
 	}
 	if cfg.RateLimits.PublicPostPerGuest != 240 || cfg.RateLimits.ReviewPerGuest != 10 {

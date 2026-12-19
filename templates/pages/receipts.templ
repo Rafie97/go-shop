@@ -60,7 +60,12 @@ templ ReceiptsBody(receipts []services.Receipt) {
 						hx-push-url="true"
 						hx-swap="innerHTML"
 					>
-						<span class="receipt-date">{ receipt.CreatedAt.Format("Jan 2, 2006") }</span>
+						<span class="receipt-date">
+							{ receipt.CreatedAt.Format("Jan 2, 2006") }
+							if receipt.OrderNumber > 0 {
+								{ fmt.Sprintf(" · #%d", receipt.OrderNumber) }
+							}
+						</span>
 						<span class="receipt-count">{ fmt.Sprintf("%d items", receipt.ItemCount) }</span>
 						<span class="receipt-amount">{ fmt.Sprintf("$%.2f", receipt.Amount) }</span>
 					</a>
@@ -96,7 +101,12 @@ templ ReceiptContent(id string) {
 // ReceiptBody is rendered by POST /partials/receipts/detail from the
 // browser's localStorage receipt.
 templ ReceiptBody(receipt *services.Receipt) {
-	<h1>Receipt</h1>
+	if receipt.OrderNumber > 0 {
+		<h1>{ fmt.Sprintf("Order #%d", receipt.OrderNumber) }</h1>
+		<p class="receipt-unpaid">Not paid, pay at the till</p>
+	} else {
+		<h1>Receipt</h1>
+	}
 	<p class="receipt-date">{ receipt.CreatedAt.Format("Jan 2, 2006") }</p>
 
 	<ul class="receipt-lines">

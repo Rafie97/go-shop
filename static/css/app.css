@@ -1719,6 +1719,13 @@ img {
   font-size: var(--text-sm);
 }
 
+.receipt-unpaid {
+  padding: var(--space-3);
+  border: 1px solid var(--warning);
+  border-radius: var(--radius);
+  font-weight: 600;
+}
+
 .receipt-count {
   color: var(--text-muted);
   font-size: var(--text-sm);

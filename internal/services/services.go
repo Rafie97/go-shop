@@ -9,21 +9,23 @@ type Services struct {
 	Cart     *CartService
 	StoreMap *StoreMapService
 	Users    *UsersService
-	Recipes   *RecipesService
-	Reviews   *ReviewsService
-	Receipts  *ReceiptsService
-	Setup     *SetupService
+	Recipes  *RecipesService
+	Reviews  *ReviewsService
+	Receipts *ReceiptsService
+	Orders   *OrdersService
+	Setup    *SetupService
 }
 
 func New(pool *pgxpool.Pool) *Services {
 	return &Services{
-		Items:     NewItemsService(pool),
-		Cart:      NewCartService(),
-		StoreMap:  NewStoreMapService(pool),
-		Users:     NewUsersService(pool),
-		Recipes:   NewRecipesService(pool),
-		Reviews:   NewReviewsService(pool),
-		Receipts:  NewReceiptsService(),
-		Setup:     NewSetupService(pool),
+		Items:    NewItemsService(pool),
+		Cart:     NewCartService(),
+		StoreMap: NewStoreMapService(pool),
+		Users:    NewUsersService(pool),
+		Recipes:  NewRecipesService(pool),
+		Reviews:  NewReviewsService(pool),
+		Receipts: NewReceiptsService(),
+		Orders:   NewOrdersService(pool),
+		Setup:    NewSetupService(pool),
 	}
 }

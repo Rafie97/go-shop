@@ -186,6 +186,32 @@ func runMigrationStatements(pool *pgxpool.Pool) error {
 		`ALTER TABLE users ADD COLUMN IF NOT EXISTS disabled BOOLEAN NOT NULL DEFAULT FALSE`,
 		`ALTER TABLE reviews ADD COLUMN IF NOT EXISTS approved BOOLEAN NOT NULL DEFAULT TRUE`,
 		`ALTER TABLE users ADD COLUMN IF NOT EXISTS device_epoch INTEGER NOT NULL DEFAULT 0`,
+		// Guest orders. Names and prices are copied, and item_id deliberately has no
+		// foreign key, so editing or deleting an item never changes an old order.
+		`CREATE TABLE IF NOT EXISTS orders (
+			id UUID PRIMARY KEY,
+			order_number BIGINT GENERATED ALWAYS AS IDENTITY (START WITH 1001) UNIQUE,
+			checkout_key UUID NOT NULL UNIQUE,
+			guest_id TEXT,
+			status VARCHAR(20) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'done', 'cancelled')),
+			subtotal NUMERIC(18, 2) NOT NULL,
+			tax NUMERIC(18, 2) NOT NULL,
+			total NUMERIC(18, 2) NOT NULL,
+			item_count INTEGER NOT NULL,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			closed_at TIMESTAMPTZ
+		)`,
+		`CREATE TABLE IF NOT EXISTS order_items (
+			order_id UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+			position INTEGER NOT NULL,
+			item_id UUID NOT NULL,
+			name TEXT NOT NULL,
+			image_link TEXT NOT NULL DEFAULT '',
+			quantity INTEGER NOT NULL,
+			unit_price NUMERIC(10, 2) NOT NULL,
+			PRIMARY KEY (order_id, position)
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_orders_open ON orders(created_at) WHERE status = 'open'`,
 		// Older code stored '' (or padded values) when these fields were
 		// cleared; empty now always means NULL. Idempotent.
 		`UPDATE items SET barcode = NULLIF(btrim(barcode), '') WHERE barcode IS DISTINCT FROM NULLIF(btrim(barcode), '')`,

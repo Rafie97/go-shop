@@ -993,6 +993,11 @@
   }
 }
 
+/* Orders */
+.order-totals th {
+  text-align: right;
+}
+
 /* Review moderation bulk actions */
 .review-bulk {
   margin-top: var(--space-3);

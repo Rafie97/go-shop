@@ -38,6 +38,8 @@ type RateLimits struct {
 	PublicPostPerIP    int
 	ReviewPerGuest     int
 	ReviewPerIP        int
+	OrderPerGuest      int
+	OrderPerIP         int
 }
 
 // DefaultRateLimits returns the built-in budgets before env overrides.
@@ -47,6 +49,8 @@ func DefaultRateLimits() RateLimits {
 		PublicPostPerIP:    1200,
 		ReviewPerGuest:     10,
 		ReviewPerIP:        30,
+		OrderPerGuest:      5,
+		OrderPerIP:         10,
 	}
 }
 
@@ -91,6 +95,8 @@ func Load() (*Config, error) {
 		{"RATE_LIMIT_PUBLIC_IP", &cfg.RateLimits.PublicPostPerIP},
 		{"RATE_LIMIT_REVIEW_GUEST", &cfg.RateLimits.ReviewPerGuest},
 		{"RATE_LIMIT_REVIEW_IP", &cfg.RateLimits.ReviewPerIP},
+		{"RATE_LIMIT_ORDER_GUEST", &cfg.RateLimits.OrderPerGuest},
+		{"RATE_LIMIT_ORDER_IP", &cfg.RateLimits.OrderPerIP},
 	}
 	for _, limit := range limits {
 		value, err := getEnvPositiveInt(limit.key, *limit.target)

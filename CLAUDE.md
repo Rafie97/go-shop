@@ -24,8 +24,9 @@ in the same commit. `docs/plans/STATUS.md` is history, not current truth.
   `goshop_guest` cookie (HttpOnly, SameSite=Lax, Secure when `PUBLIC_URL` is
   https; signed with a key derived (`internal/keys`, purpose
   `guest-cookie`) from the secret generated once and stored in
-  `app_settings` under `guest_cookie_key`). The guest ID is used **only** for rate limits — carts
-  and receipts stay in localStorage and review authorship still uses the
+  `app_settings` under `guest_cookie_key`). The guest ID is used **only** for rate limits and
+  to label stored orders (per-phone order cap) — carts and the shopper's
+  receipts stay in localStorage and review authorship still uses the
   `X-Guest-Id` header. A client that discards the cookie is not trusted; it
   just falls back to the per-IP limits.
 - LANs are hostile: setup, login, reviews and the other public POST routes are
@@ -58,7 +59,9 @@ in the same commit. `docs/plans/STATUS.md` is history, not current truth.
   map is hard-capped and expired entries are removed by janitor timers; IPv6
   clients are grouped by /64 for every IP-based limit; public POSTs are
   capped at 240/min per guest ID plus an overall 1200/min per IP; review
-  posts at 10/min per guest ID plus 30/min per IP; requests without a valid
+  posts at 10/min per guest ID plus 30/min per IP; checkouts at 5/min per
+  guest ID plus 10/min per IP, with at most 5 open orders per guest ID and
+  500 in the shop (orders from the last 24 hours count); requests without a valid
   guest cookie count only against the IP cap; every non-GET request body is
   capped at 1 MiB.
 - Scanner: camera access is only available in a secure context; the app works
@@ -83,8 +86,9 @@ in the same commit. `docs/plans/STATUS.md` is history, not current truth.
   `/account`, `/account/wishlists`, `/account/wishlists/{id}`,
   `/account/receipts`, `/account/receipts/{id}`, `/item/{id}`, `/connect`
   (QR code for phones). Cart, wishlists, receipts and the review author id
-  live in the browser's `localStorage` (`static/js/store.js`). The server only
-  prices that state and renders HTML fragments from `POST /partials/...`.
+  live in the browser's `localStorage` (`static/js/store.js`). The server
+  prices that state, renders HTML fragments from `POST /partials/...`, and
+  stores orders at checkout.
   Clearing site data erases everything; nothing syncs between devices.
 - **Admin portal** (`/admin/*`): username + password (bcrypt cost 12), session
   token in Postgres, cookie `session` (HttpOnly, SameSite=Lax). Roles `admin`
@@ -106,6 +110,20 @@ in the same commit. `docs/plans/STATUS.md` is history, not current truth.
   password inputs carry `autocomplete="new-password"` and the current/login
   password `autocomplete="current-password"`. Pages: dashboard, inventory,
   promos, store map editor, recipes, users, reviews, device preview.
+- **Orders**: `POST /partials/cart/checkout` re-prices the cart and stores an
+  unpaid order in `orders`/`order_items` (`services.OrdersService`), then
+  returns the receipt the browser keeps. Names, prices and totals are copied
+  and `order_items.item_id` has no foreign key, so later item edits or
+  deletes never change an order. Each checkout carries a browser-made
+  `checkout_key` UUID (kept in localStorage for up to 15 minutes while the
+  cart is unchanged); a repeated key returns the stored order, so double taps
+  and retries create one order. Order numbers are sequential from 1001. Staff
+  (admin and manager) see `/admin/orders` (newest first, 25 per page) and
+  `/admin/orders/{id}`, and close an open order once with `POST …/done` or
+  `POST …/cancel`; closed orders cannot be reopened. The app takes no
+  payment, does not change stock and does not notify staff; the phone's
+  receipt always says "Not paid, pay at the till" and does not follow the
+  order's status.
 - **Reviews**: new and edited reviews are stored with `approved = FALSE` and
   stay hidden from the item page until staff approve them at `/admin/reviews`
   (which also deletes). Reviews that existed before moderation was added keep
@@ -141,7 +159,7 @@ internal/db/conn.go       pgx pool + startup migrations (schema lives here)
 internal/auth             sessions (DB tokens), middleware, bcrypt
 internal/router           chi routes + middleware (Logger, Recoverer, Compress, noCache)
 internal/handlers         pages/, partials/, admin/, api/
-internal/services         SQL, pricing, receipt snapshots (pgxpool)
+internal/services         SQL, pricing, stored orders (pgxpool)
 internal/models           domain types
 templates/                templ files (layouts/, pages/, admin/, components/)
 static/css/app.css        customer styles; admin.css = admin styles
@@ -272,8 +290,8 @@ There is no sqlc (it was removed; services write SQL by hand).
     nothing.
   - `RATE_LIMIT_PUBLIC_GUEST` / `RATE_LIMIT_PUBLIC_IP` (per-minute public POST
     budgets, defaults 240 and 1200) and `RATE_LIMIT_REVIEW_GUEST` /
-    `RATE_LIMIT_REVIEW_IP` (defaults 10 and 30). Values must be positive
-    integers.
+    `RATE_LIMIT_REVIEW_IP` (defaults 10 and 30) and `RATE_LIMIT_ORDER_GUEST` /
+    `RATE_LIMIT_ORDER_IP` (defaults 5 and 10). Values must be positive integers.
 - **HTTPS and the camera**: barcode scanning needs `getUserMedia`, which
   browsers only expose in a secure context (HTTPS or localhost). Phones on
   `http://<lan-ip>` can browse, use the cart and admin, but cannot scan. A LAN
@@ -314,8 +332,8 @@ powershell -ExecutionPolicy Bypass -File scripts/dev-windows.ps1
 ```
 
 Browser-side lifecycle tests (no npm dependencies, Node 18+):
-`node --test scripts/js-tests/*.test.js` loads `static/js/scanner.js` into a
-tiny fake DOM.
+`node --test scripts/js-tests/*.test.js` loads `static/js/scanner.js` and
+`static/js/store.js` into a tiny fake DOM.
 
 DB-backed tests use `internal/testdb`, which creates and drops an isolated
 Postgres schema per test and skips when `TEST_DATABASE_URL` is unset. Manual

@@ -11,8 +11,8 @@ import (
 
 var ErrEmptyCart = errors.New("cart is empty")
 
-// ReceiptsService builds receipt snapshots for guest checkouts. Nothing is
-// stored server-side: the browser keeps the receipt in localStorage.
+// ReceiptsService prices guest checkouts into receipt snapshots. OrdersService
+// stores them; the browser keeps its own copy in localStorage.
 type ReceiptsService struct {
 	taxRate float64
 }
@@ -29,14 +29,17 @@ type ReceiptLine struct {
 	PriceAtPurchase float64   `json:"price_at_purchase"`
 }
 
+// Receipt is the shopper's copy of an order. ID is the order ID. OrderNumber is
+// 0 until OrdersService stores it (and on receipts from before orders existed).
 type Receipt struct {
-	ID        uuid.UUID     `json:"id"`
-	Amount    float64       `json:"amount"`
-	Subtotal  float64       `json:"subtotal"`
-	Tax       float64       `json:"tax"`
-	ItemCount int           `json:"item_count"`
-	CreatedAt time.Time     `json:"created_at"`
-	Lines     []ReceiptLine `json:"lines,omitempty"`
+	ID          uuid.UUID     `json:"id"`
+	OrderNumber int64         `json:"order_number,omitempty"`
+	Amount      float64       `json:"amount"`
+	Subtotal    float64       `json:"subtotal"`
+	Tax         float64       `json:"tax"`
+	ItemCount   int           `json:"item_count"`
+	CreatedAt   time.Time     `json:"created_at"`
+	Lines       []ReceiptLine `json:"lines,omitempty"`
 }
 
 // Checkout prices the browser-local cart at current catalog prices and returns

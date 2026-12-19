@@ -15,15 +15,16 @@ import (
 )
 
 type Handlers struct {
-	Services     *services.Services
-	Auth         *auth.Auth
-	Config       *config.Config
-	Pages        *pages.Handler
-	Admin        *admin.Handler
-	Partials     *partials.Handler
-	API          *api.Handler
-	PublicPosts  *ratelimit.Combo
-	ReviewPosts  *ratelimit.Combo
+	Services    *services.Services
+	Auth        *auth.Auth
+	Config      *config.Config
+	Pages       *pages.Handler
+	Admin       *admin.Handler
+	Partials    *partials.Handler
+	API         *api.Handler
+	PublicPosts *ratelimit.Combo
+	ReviewPosts *ratelimit.Combo
+	OrderPosts  *ratelimit.Combo
 }
 
 func New(svc *services.Services, cfg *config.Config, pool *pgxpool.Pool) *Handlers {
@@ -39,5 +40,6 @@ func New(svc *services.Services, cfg *config.Config, pool *pgxpool.Pool) *Handle
 		API:         api.New(svc, authHandler, cfg),
 		PublicPosts: ratelimit.NewCombo(cfg.RateLimits.PublicPostPerGuest, cfg.RateLimits.PublicPostPerIP, time.Minute),
 		ReviewPosts: ratelimit.NewCombo(cfg.RateLimits.ReviewPerGuest, cfg.RateLimits.ReviewPerIP, time.Minute),
+		OrderPosts:  ratelimit.NewCombo(cfg.RateLimits.OrderPerGuest, cfg.RateLimits.OrderPerIP, time.Minute),
 	}
 }
