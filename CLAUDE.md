@@ -301,62 +301,37 @@ DB-backed tests use `internal/testdb`, which creates and drops an isolated
 Postgres schema per test and skips when `TEST_DATABASE_URL` is unset. Manual
 checks are tracked in `docs/plans/STATUS.md`.
 
-## Known gaps (reviewed 2026-12-18)
+## Known gaps (reviewed 2026-12-19)
 
-- [x] **P0** Setup guard: `POST /setup/admin` requires the one-time setup code
-      printed in the server log, is rejected once an admin exists, and two
-      concurrent requests cannot both succeed (advisory lock in
-      `Auth.CreateFirstAdmin`). First-run redirect middleware sends other
-      requests to `/setup` until an admin exists.
-- [x] **P1** LAN HTTP vs production: replaced `ENV` with optional `PUBLIC_URL`
-      (HTTPS redirect, `Secure` cookies, `/connect` origin) and
-      `TRUSTED_PROXIES`-gated `X-Forwarded-*` handling in `internal/reqinfo`.
-- [x] **P1** Camera fallback: vendored `@zxing/browser` 0.2.1
-      (`static/js/zxing-browser.min.js`, global `ZXingBrowser`), no CDN, and
-      an explicit "Camera needs HTTPS" card when `!window.isSecureContext`.
-- [ ] **P1** `docker-compose.yml` publishes Postgres `5432:5432` with
-      `goshop/goshop` on every interface. Bind to `127.0.0.1` or drop the host
-      port; the app reaches it over the compose network.
-- [ ] **P1** NixOS module: `LISTEN_ADDR=127.0.0.1` and firewall ports are tied
-      to `nginx.enable`; with nginx off the app is unreachable from the LAN.
-      Add `listenAddress` / `openFirewall` options. Default `domain =
-      "localhost"` with HTTP-01 ACME cannot work for a LAN box; document
-      DNS-01 or add a plain-HTTP/hostname mode.
-- [ ] **P1** nginx `/static/` in the flake module sends `expires 1y` +
-      `immutable`, contradicting the no-cache policy and un-hashed names.
-- [x] **P1** Removed `Config.SessionSecret` / `SESSION_SECRET` / `DATA_DIR` /
-      `ENV`; `STATIC_DIR` is wired into the router. Still to remove in the
-      NixOS module and Dockerfile (Phase 2): NixOS `sessionSecretFile` /
-      `autoGenerateSessionSecret` / openssl key generation, `sqlc` +
-      `internal/db/queries.sql` (Dockerfile installs and runs it for nothing),
-      `nix/module.nix` + `nix/package.nix`.
-- [ ] **P1** Pin `templ` in the Dockerfile to the version in `go.mod`
-      (`v0.3.977`); `@latest` can emit code incompatible with the vendored
-      templ runtime.
+Fixed in the 2026-12 hardening work (see git history): setup guard, PUBLIC_URL
+and trusted proxies, vendored ZXing, staff accounts and login protections,
+review moderation, CSP, Postgres bound to localhost in dev, NixOS listen and
+firewall options with DNS-01 only ACME, nginx static caching, dead secret
+options and sqlc removed, Nix files consolidated, templ pinned everywhere,
+non-root Docker image with HEALTHCHECK and a Caddy TLS override, README and
+`docs/DEPLOYMENT.md`.
+
+Still open:
+
 - [ ] **P2** Admin Recipes UI links to `/admin/recipes/new`,
       `/admin/recipes/{id}`, `/admin/recipes/search-items`, `POST
       /admin/recipes`, `PUT /admin/recipes/{id}` — none are routed (404).
-- [x] **P2** Removed the broken `/static/js/sw.js` service-worker registration.
 - [ ] **P2** `ItemsService.Update` writes `barcode = ''` when the field is
       cleared (Create maps empty to NULL); two such items violate the UNIQUE
       constraint. Normalise empty strings to NULL.
 - [ ] **P2** `ItemsService.Search` does not escape LIKE wildcards (map search
       does).
-- [x] **P2** Expired sessions are pruned at startup and daily; static
-      directories return 404 instead of a file listing.
 - [ ] **P2** Schema drift: `users.role` CHECK exists only in `db/schema.sql`;
       `cart_items`, `wishlists`, `wishlist_items`, `receipts`, `receipt_items`
       tables are unused since guest mode.
-- [ ] **P2** Docker runtime runs as root, no HEALTHCHECK, `ENV=development`
-      baked in. `Dockerfile.nix` copies a dynamically linked Nix binary into
-      another nixos/nix image (fragile); prefer `CGO_ENABLED=0` / static build
-      + alpine, or `dockerTools`.
-- [ ] **P2** `SetupCreateAdmin` renders `err.Error()` into the page; the
-      dashboard low-stock count includes recipe items (stock 0).
-- [ ] **P2** No tests, no README, `docs/plans/STATUS.md` is historical.
+- [ ] **P2** The dashboard low-stock count includes recipe items (stock 0).
+- [ ] Not verifiable without real hardware: a NixOS boot with ACME issuance,
+      Docker image builds and Caddy issuance, the two-device client IP check,
+      and camera scanning on phones.
 
 ## Reference
 
+- `docs/DEPLOYMENT.md` — deploying on a store LAN (NixOS or Docker + Caddy).
 - `docs/plans/README.md` — rules used for plans 00–08. Rules about
   `RequireUser` and per-user carts/wishlists/receipts are obsolete: customer
   login was removed in b045517 and guest state is browser-local.
