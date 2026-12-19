@@ -152,6 +152,13 @@ build time). `vendor/` IS committed (`go mod vendor`).
 - One process, one listener serves the customer app and `/admin` to the LAN.
 - **Container**: `Dockerfile` (Alpine, `CGO_ENABLED=0`) + `docker-compose.yml`
   (app + postgres). `Dockerfile.nix` builds the flake package inside Nix.
+  - Docker Desktop (Windows/macOS) NAT does not preserve client addresses: the
+    app container's logs show the Docker gateway (for example `172.19.0.1`)
+    for every request, so every LAN client shares one IP-based rate limit and
+    login IP key. Production Docker therefore needs a **Linux host** (where
+    published ports keep the client IP; use host networking if the bridge
+    rewrites it), verified from a second device by checking the request log
+    line in the app container.
 - **NixOS**: `flake.nix` exports `nixosModules.go-shop` (systemd unit, nginx
   reverse proxy, optional ACME, local Postgres). `nix/module.nix` and
   `nix/package.nix` are older duplicates not referenced by the flake.
