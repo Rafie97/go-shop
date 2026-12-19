@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -21,6 +22,27 @@ type Config struct {
 
 	// TrustedProxies are the addresses whose X-Forwarded-* headers are believed.
 	TrustedProxies []netip.Prefix
+
+	// RateLimits holds the per-minute budgets for unauthenticated POST routes.
+	RateLimits RateLimits
+}
+
+// RateLimits are per-minute request budgets (see ratelimit).
+type RateLimits struct {
+	PublicPostPerGuest int
+	PublicPostPerIP    int
+	ReviewPerGuest     int
+	ReviewPerIP        int
+}
+
+// DefaultRateLimits returns the built-in budgets before env overrides.
+func DefaultRateLimits() RateLimits {
+	return RateLimits{
+		PublicPostPerGuest: 240,
+		PublicPostPerIP:    1200,
+		ReviewPerGuest:     10,
+		ReviewPerIP:        30,
+	}
 }
 
 func Load() (*Config, error) {
@@ -29,6 +51,7 @@ func Load() (*Config, error) {
 		DatabaseURL:   getEnv("DATABASE_URL", "host=/run/postgresql dbname=goshop sslmode=disable"),
 		StaticDir:     getEnv("STATIC_DIR", "static"),
 		SessionExpiry: 7 * 24 * time.Hour,
+		RateLimits:    DefaultRateLimits(),
 	}
 
 	if raw := strings.TrimSpace(os.Getenv("PUBLIC_URL")); raw != "" {
@@ -45,7 +68,36 @@ func Load() (*Config, error) {
 	}
 	cfg.TrustedProxies = proxies
 
+	limits := []struct {
+		key    string
+		target *int
+	}{
+		{"RATE_LIMIT_PUBLIC_GUEST", &cfg.RateLimits.PublicPostPerGuest},
+		{"RATE_LIMIT_PUBLIC_IP", &cfg.RateLimits.PublicPostPerIP},
+		{"RATE_LIMIT_REVIEW_GUEST", &cfg.RateLimits.ReviewPerGuest},
+		{"RATE_LIMIT_REVIEW_IP", &cfg.RateLimits.ReviewPerIP},
+	}
+	for _, limit := range limits {
+		value, err := getEnvPositiveInt(limit.key, *limit.target)
+		if err != nil {
+			return nil, err
+		}
+		*limit.target = value
+	}
+
 	return cfg, nil
+}
+
+func getEnvPositiveInt(key string, fallback int) (int, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback, nil
+	}
+	value, err := strconv.Atoi(raw)
+	if err != nil || value < 1 {
+		return 0, fmt.Errorf("%s must be a positive integer", key)
+	}
+	return value, nil
 }
 
 func parsePublicURL(raw string) (*url.URL, error) {

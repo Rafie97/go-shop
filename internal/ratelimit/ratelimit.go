@@ -72,16 +72,65 @@ func (l *Limiter) HTTP(next http.Handler) http.Handler {
 			key = "unknown"
 		}
 		if ok, retry := l.Allow(key); !ok {
-			seconds := int(retry/time.Second) + 1
-			if seconds < 1 {
-				seconds = 1
-			}
-			w.Header().Set("Retry-After", strconv.Itoa(seconds))
-			http.Error(w, "Too many requests. Try again shortly.", http.StatusTooManyRequests)
+			writeLimitResponse(w, retry)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// Combo applies a per-guest limit plus an overall per-IP cap. A request
+// without a valid guest cookie only counts against the IP cap. The guest ID
+// is not a security control: anyone can discard the cookie and fall back to
+// the IP budget.
+type Combo struct {
+	guest *Limiter
+	ip    *Limiter
+}
+
+func NewCombo(guestLimit, ipLimit int, window time.Duration) *Combo {
+	return &Combo{
+		guest: New(guestLimit, window),
+		ip:    New(ipLimit, window),
+	}
+}
+
+// Allow checks the guest budget first (when a guest ID is present) and then
+// the overall IP cap, so a guest hitting their own limit does not consume the
+// shared IP budget.
+func (c *Combo) Allow(guestID, ipKey string) (bool, time.Duration) {
+	if guestID != "" {
+		if ok, retry := c.guest.Allow(guestID); !ok {
+			return false, retry
+		}
+	}
+	return c.ip.Allow(ipKey)
+}
+
+// HTTP limits requests using the client IP and signed guest cookie from the
+// request context.
+func (c *Combo) HTTP(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		info := reqinfo.Get(r.Context())
+		ipKey := info.ClientIP.String()
+		if !info.ClientIP.IsValid() {
+			ipKey = "unknown"
+		}
+		if ok, retry := c.Allow(info.GuestID, ipKey); !ok {
+			writeLimitResponse(w, retry)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func writeLimitResponse(w http.ResponseWriter, retry time.Duration) {
+	seconds := int(retry/time.Second) + 1
+	if seconds < 1 {
+		seconds = 1
+	}
+	w.Header().Set("Retry-After", strconv.Itoa(seconds))
+	http.Error(w, "Too many requests. Try again shortly.", http.StatusTooManyRequests)
 }
 
 // Backoff delays repeated attempts per key (for example username and client

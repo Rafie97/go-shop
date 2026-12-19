@@ -33,8 +33,10 @@ in the same commit. `docs/plans/STATUS.md` is history, not current truth.
   Limits: login failures delay per username+IP (500ms doubling to 8s, reset on
   success, entries expire — no lockout); unknown usernames still do a dummy
   bcrypt compare so they take as long as wrong passwords; public POSTs are
-  capped at 240/min per IP, review posts at 10/min, admin login POSTs at
-  30/min; every non-GET request body is capped at 1 MiB.
+  capped at 240/min per guest ID plus an overall 1200/min per IP; review
+  posts at 10/min per guest ID plus 30/min per IP; requests without a valid
+  guest cookie count only against the IP cap; every non-GET request body is
+  capped at 1 MiB.
 - Scanner: camera access is only available in a secure context; the app works
   over plain HTTP for development but browsing on the LAN is expected to use
   the HTTPS `PUBLIC_URL`. `scanner.js` shows an explicit "Camera needs HTTPS"
@@ -159,6 +161,10 @@ build time). `vendor/` IS committed (`go mod vendor`).
   - `TRUSTED_PROXIES` (comma-separated IPs/CIDRs). `X-Forwarded-For` and
     `X-Forwarded-Proto` are honoured only when the immediate peer is in this
     list; the real client IP comes from the rightmost untrusted hop.
+  - `RATE_LIMIT_PUBLIC_GUEST` / `RATE_LIMIT_PUBLIC_IP` (per-minute public POST
+    budgets, defaults 240 and 1200) and `RATE_LIMIT_REVIEW_GUEST` /
+    `RATE_LIMIT_REVIEW_IP` (defaults 10 and 30). Values must be positive
+    integers.
 - **HTTPS and the camera**: barcode scanning needs `getUserMedia`, which
   browsers only expose in a secure context (HTTPS or localhost). Phones on
   `http://<lan-ip>` can browse, use the cart and admin, but cannot scan. A LAN

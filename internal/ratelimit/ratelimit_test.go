@@ -77,6 +77,91 @@ func TestLimiterHTTPReturns429WithRetryAfter(t *testing.T) {
 	}
 }
 
+func TestComboAppliesGuestAndIPBudget(t *testing.T) {
+	combo := NewCombo(2, 3, time.Minute)
+
+	// Guest a uses its own 2/min budget; the third request is denied by the
+	// guest limit without consuming the shared IP budget.
+	if ok, _ := combo.Allow("guest-a", "ip1"); !ok {
+		t.Fatal("guest-a request 1 should pass")
+	}
+	if ok, _ := combo.Allow("guest-a", "ip1"); !ok {
+		t.Fatal("guest-a request 2 should pass")
+	}
+	if ok, _ := combo.Allow("guest-a", "ip1"); ok {
+		t.Fatal("guest-a request 3 should hit the guest limit")
+	}
+
+	// Guest b on the same IP has one IP slot left.
+	if ok, _ := combo.Allow("guest-b", "ip1"); !ok {
+		t.Fatal("guest-b first request should use the last IP slot")
+	}
+	if ok, _ := combo.Allow("guest-b", "ip1"); ok {
+		t.Fatal("guest-b second request should hit the IP cap")
+	}
+
+	// A request with no valid guest cookie counts only against the IP cap.
+	if ok, _ := combo.Allow("", "ip1"); ok {
+		t.Fatal("anonymous request on a full IP should be denied")
+	}
+	if ok, _ := combo.Allow("", "ip2"); !ok {
+		t.Fatal("another IP should have its own budget")
+	}
+}
+
+func TestComboAnonymousRequestsOnlyUseIPLimit(t *testing.T) {
+	combo := NewCombo(1, 2, time.Minute)
+	if ok, _ := combo.Allow("", "ip1"); !ok {
+		t.Fatal("anonymous request 1 should pass")
+	}
+	if ok, _ := combo.Allow("", "ip1"); !ok {
+		t.Fatal("anonymous request 2 should pass")
+	}
+	if ok, _ := combo.Allow("", "ip1"); ok {
+		t.Fatal("anonymous request 3 should hit the IP cap")
+	}
+}
+
+func TestComboHTTPUsesGuestFromContext(t *testing.T) {
+	combo := NewCombo(1, 10, time.Minute)
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+
+	// Stand-in for the guest cookie middleware: runs after reqinfo and adds a
+	// guest ID to the request context.
+	guestSetter := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if guest := r.Header.Get("X-Test-Guest"); guest != "" {
+				r = r.WithContext(reqinfo.WithGuestID(r.Context(), guest))
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+	handler := reqinfo.Middleware(nil)(guestSetter(combo.HTTP(next)))
+
+	makeReq := func(guest string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "http://shop.lan/partials/cart/render", nil)
+		req.RemoteAddr = "192.168.1.30:4567"
+		if guest != "" {
+			req.Header.Set("X-Test-Guest", guest)
+		}
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+
+	if rec := makeReq("g1"); rec.Code != http.StatusOK {
+		t.Fatalf("first g1 status = %d, want 200", rec.Code)
+	}
+	if rec := makeReq("g1"); rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("second g1 status = %d, want 429", rec.Code)
+	}
+	if rec := makeReq("g2"); rec.Code != http.StatusOK {
+		t.Fatalf("g2 status = %d, want 200", rec.Code)
+	}
+}
+
 func TestBackoffDelaysIncreaseAndReset(t *testing.T) {
 	b := NewBackoff(10*time.Millisecond, 80*time.Millisecond)
 

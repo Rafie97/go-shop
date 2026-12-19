@@ -110,10 +110,7 @@ func New(h *handlers.Handlers, guest *guestid.Signer) http.Handler {
 		})
 	}
 
-	// Per-IP limits for unauthenticated POST endpoints. State is in memory
-	// because the app runs as a single process.
-	publicPosts := ratelimit.New(240, time.Minute)
-	reviewPosts := ratelimit.New(10, time.Minute)
+	// Per-IP limit for the login POST until login guarding replaces it.
 	loginPosts := ratelimit.New(30, time.Minute)
 
 	const maxRequestBodyBytes = 1 << 20 // 1 MiB
@@ -148,7 +145,7 @@ func New(h *handlers.Handlers, guest *guestid.Signer) http.Handler {
 
 	// Setup routes (only if not configured)
 	r.Get("/setup", h.Pages.Setup)
-	r.With(publicPosts.HTTP).Post("/setup/admin", h.Pages.SetupCreateAdmin)
+	r.With(h.PublicPosts.HTTP).Post("/setup/admin", h.Pages.SetupCreateAdmin)
 
 	// Public pages (mobile app, guest mode: no customer accounts)
 	r.Get("/", h.Pages.Home)
@@ -169,19 +166,19 @@ func New(h *handlers.Handlers, guest *guestid.Signer) http.Handler {
 	// browser's localStorage; these endpoints price/render it server-side.
 	r.Route("/partials", func(r chi.Router) {
 		r.Get("/scan-result", h.Partials.ScanResult)
-		r.With(publicPosts.HTTP).Post("/cart/render", h.Partials.CartRender)
-		r.With(publicPosts.HTTP).Post("/cart/checkout", h.Partials.CartCheckout)
+		r.With(h.PublicPosts.HTTP).Post("/cart/render", h.Partials.CartRender)
+		r.With(h.PublicPosts.HTTP).Post("/cart/checkout", h.Partials.CartCheckout)
 		r.Get("/map-legend", h.Partials.MapLegend)
 		r.Get("/map-legend-default", h.Partials.MapLegendDefault)
 		r.Get("/map-search", h.Partials.MapSearch)
 		r.Get("/item/{id}/price-history", h.Partials.ItemPriceHistory)
 		r.Get("/item/{id}/reviews", h.Partials.ItemReviews)
-		r.With(reviewPosts.HTTP).Post("/item/{id}/reviews", h.Partials.ItemReviewSubmit)
-		r.With(publicPosts.HTTP).Post("/wishlists/render", h.Partials.WishlistsRender)
-		r.With(publicPosts.HTTP).Post("/wishlists/detail", h.Partials.WishlistDetailRender)
-		r.With(publicPosts.HTTP).Post("/wishlists/picker", h.Partials.WishlistPickerRender)
-		r.With(publicPosts.HTTP).Post("/receipts/render", h.Partials.ReceiptsRender)
-		r.With(publicPosts.HTTP).Post("/receipts/detail", h.Partials.ReceiptDetailRender)
+		r.With(h.ReviewPosts.HTTP).Post("/item/{id}/reviews", h.Partials.ItemReviewSubmit)
+		r.With(h.PublicPosts.HTTP).Post("/wishlists/render", h.Partials.WishlistsRender)
+		r.With(h.PublicPosts.HTTP).Post("/wishlists/detail", h.Partials.WishlistDetailRender)
+		r.With(h.PublicPosts.HTTP).Post("/wishlists/picker", h.Partials.WishlistPickerRender)
+		r.With(h.PublicPosts.HTTP).Post("/receipts/render", h.Partials.ReceiptsRender)
+		r.With(h.PublicPosts.HTTP).Post("/receipts/detail", h.Partials.ReceiptDetailRender)
 	})
 
 	// Admin portal

@@ -26,6 +26,7 @@ func newTestRouter(t *testing.T) (*handlers.Handlers, http.Handler) {
 		ListenAddr:    ":0",
 		StaticDir:     "../../static",
 		SessionExpiry: time.Hour,
+		RateLimits:    config.DefaultRateLimits(),
 	}
 	svc := services.New(pool)
 	h := handlers.New(svc, cfg, pool)

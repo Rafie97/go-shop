@@ -52,6 +52,43 @@ func TestParseTrustedProxies(t *testing.T) {
 	}
 }
 
+func TestRateLimitDefaultsAndOverrides(t *testing.T) {
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load error: %v", err)
+	}
+	if cfg.RateLimits != DefaultRateLimits() {
+		t.Fatalf("RateLimits = %+v, want defaults %+v", cfg.RateLimits, DefaultRateLimits())
+	}
+	if cfg.RateLimits.PublicPostPerGuest != 240 || cfg.RateLimits.PublicPostPerIP != 1200 ||
+		cfg.RateLimits.ReviewPerGuest != 10 || cfg.RateLimits.ReviewPerIP != 30 {
+		t.Fatalf("unexpected default limits: %+v", cfg.RateLimits)
+	}
+
+	t.Setenv("RATE_LIMIT_PUBLIC_IP", "50")
+	t.Setenv("RATE_LIMIT_REVIEW_IP", "12")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatalf("Load error with overrides: %v", err)
+	}
+	if cfg.RateLimits.PublicPostPerIP != 50 || cfg.RateLimits.ReviewPerIP != 12 {
+		t.Fatalf("overrides not applied: %+v", cfg.RateLimits)
+	}
+	if cfg.RateLimits.PublicPostPerGuest != 240 || cfg.RateLimits.ReviewPerGuest != 10 {
+		t.Fatalf("other limits changed unexpectedly: %+v", cfg.RateLimits)
+	}
+
+	t.Setenv("RATE_LIMIT_PUBLIC_GUEST", "0")
+	if _, err := Load(); err == nil {
+		t.Fatal("zero RATE_LIMIT_PUBLIC_GUEST should be rejected")
+	}
+	t.Setenv("RATE_LIMIT_PUBLIC_GUEST", "240")
+	t.Setenv("RATE_LIMIT_REVIEW_GUEST", "abc")
+	if _, err := Load(); err == nil {
+		t.Fatal("non-numeric RATE_LIMIT_REVIEW_GUEST should be rejected")
+	}
+}
+
 func TestLoadPublicURLAndSecureCookies(t *testing.T) {
 	t.Setenv("PUBLIC_URL", "https://shop.example.org/")
 	t.Setenv("TRUSTED_PROXIES", "127.0.0.1/32")
