@@ -8,17 +8,19 @@ import (
 
 templ Dashboard(stats *models.DashboardStats, user *layouts.AdminUser) {
 	@layouts.Admin("Dashboard", "dashboard", user) {
-		@DashboardContent(stats)
+		@DashboardContent(stats, user.Role)
 	}
 }
 
-templ DashboardContent(stats *models.DashboardStats) {
+templ DashboardContent(stats *models.DashboardStats, role string) {
 	<div class="dashboard">
 		<div class="stats-grid">
 			@components.StatCard("Total Items", stats.TotalItems, "/admin/inventory", "primary")
 			@components.StatCard("On Sale", stats.PromoItems, "/admin/promos", "success")
 			@components.StatCard("Low Stock", stats.LowStockItems, "/admin/inventory?filter=low_stock", "warning")
-			@components.StatCard("Users", stats.TotalUsers, "/admin/users", "info")
+			if role == "admin" {
+				@components.StatCard("Users", stats.TotalUsers, "/admin/users", "info")
+			}
 		</div>
 
 		<section class="quick-actions">

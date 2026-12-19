@@ -71,8 +71,13 @@ in the same commit. `docs/plans/STATUS.md` is history, not current truth.
   accounts; staff change their own password at `/admin/password`. A role
   change, password change or disabling an account ends that user's sessions,
   disabled accounts cannot log in, and the last enabled admin cannot be
-  demoted, disabled or removed. Pages: dashboard, inventory, promos, store map
-  editor, recipes, users, reviews, device preview.
+  demoted, disabled or removed (demoting it re-renders the row and shows the
+  real reason as a toast). Managers do not see the Users sidebar link or
+  dashboard card. Passwords are 8+ characters and at most 72 bytes (bcrypt
+  limit; rejected with a clear message in setup and every account form);
+  password inputs carry `autocomplete="new-password"` and the current/login
+  password `autocomplete="current-password"`. Pages: dashboard, inventory,
+  promos, store map editor, recipes, users, reviews, device preview.
 - **Reviews**: new and edited reviews are stored with `approved = FALSE` and
   stay hidden from the item page until staff approve them at `/admin/reviews`
   (which also deletes). Reviews that existed before moderation was added keep

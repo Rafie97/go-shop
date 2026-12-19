@@ -3,6 +3,7 @@ package services_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -142,6 +143,37 @@ func TestSessionsEndedOnRolePasswordAndDisable(t *testing.T) {
 	}
 	if _, err := a.Login(ctx, auth.LoginInput{Username: "staff", Password: "anotherpass1"}); !errors.Is(err, auth.ErrInvalidCredentials) {
 		t.Fatalf("disabled login err = %v, want ErrInvalidCredentials", err)
+	}
+}
+
+func TestPasswordLengthLimitInStaffAccounts(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	a := auth.New(pool, time.Hour)
+	svc := services.New(pool)
+
+	if err := a.CreateFirstAdmin(ctx, auth.RegisterInput{Username: "boss", Password: "password123", Name: "Boss"}); err != nil {
+		t.Fatal(err)
+	}
+	long := strings.Repeat("a", 73)
+
+	if _, err := svc.Users.CreateStaff(ctx, services.CreateStaffInput{
+		Username: "longpass", Password: long, Name: "Long", Role: "manager",
+	}); !errors.Is(err, auth.ErrPasswordTooLong) {
+		t.Fatalf("CreateStaff overlong err = %v, want ErrPasswordTooLong", err)
+	}
+
+	staff, err := svc.Users.CreateStaff(ctx, services.CreateStaffInput{
+		Username: "staff", Password: "password123", Name: "Staff", Role: "manager",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Users.ResetPassword(ctx, staff.ID, long); !errors.Is(err, auth.ErrPasswordTooLong) {
+		t.Fatalf("ResetPassword overlong err = %v, want ErrPasswordTooLong", err)
+	}
+	if err := svc.Users.ChangeOwnPassword(ctx, staff.ID, "password123", long); !errors.Is(err, auth.ErrPasswordTooLong) {
+		t.Fatalf("ChangeOwnPassword overlong err = %v, want ErrPasswordTooLong", err)
 	}
 }
 

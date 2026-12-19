@@ -30,7 +30,7 @@ templ UsersContent(users []models.User, message string) {
 					@components.Input("username", "Username", "text", true)
 					@components.Input("name", "Display Name", "text", true)
 					@components.Input("email", "Email (optional)", "email", false)
-					@components.Input("password", "Temporary Password", "password", true)
+					@components.InputAutocomplete("password", "Temporary Password", "password", "new-password", true)
 					<div class="form-group">
 						<label for="role" class="form-label">Role</label>
 						<select id="role" name="role" class="form-select">
@@ -116,7 +116,7 @@ templ UserRow(user models.User) {
 				</div>
 
 				<form action={ templ.SafeURL("/admin/users/" + user.ID.String() + "/password") } method="POST" class="staff-inline-form">
-					<input type="password" name="password" class="form-input" placeholder="New password" minlength="8" required/>
+					<input type="password" name="password" class="form-input" placeholder="New password" autocomplete="new-password" minlength="8" required/>
 					<button class="btn btn-ghost btn-sm" type="submit">Reset password</button>
 				</form>
 

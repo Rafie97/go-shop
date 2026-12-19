@@ -226,6 +226,104 @@ func TestReviewApproveRefusesStaleVersion(t *testing.T) {
 	}
 }
 
+func TestSetupPasswordLengthAndAutocomplete(t *testing.T) {
+	h, r := newTestRouter(t)
+	ctx := context.Background()
+
+	req := httptest.NewRequest(http.MethodGet, "/setup?step=2", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || strings.Count(rec.Body.String(), `autocomplete="new-password"`) < 2 {
+		t.Fatalf("setup form should mark new passwords (status=%d)", rec.Code)
+	}
+
+	long := strings.Repeat("a", 73)
+	form := url.Values{
+		"setup_code":       {h.Services.Setup.Code()},
+		"username":         {"boss"},
+		"name":             {"Boss"},
+		"email":            {""},
+		"password":         {long},
+		"confirm_password": {long},
+	}
+	req = httptest.NewRequest(http.MethodPost, "/setup/admin", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "at most 72 bytes") {
+		t.Fatalf("overlong setup password status=%d body missing clear message", rec.Code)
+	}
+	users, err := h.Services.Users.GetAll(ctx)
+	if err != nil || len(users) != 0 {
+		t.Fatalf("overlong setup password created users: %v, err=%v", users, err)
+	}
+}
+
+func TestAccountFormsAndPasswordLimit(t *testing.T) {
+	h, r := newTestRouter(t)
+	ctx := context.Background()
+
+	if err := h.Auth.CreateFirstAdmin(ctx, auth.RegisterInput{Username: "boss", Password: "password123", Name: "Boss"}); err != nil {
+		t.Fatal(err)
+	}
+	users, err := h.Services.Users.GetAll(ctx)
+	if err != nil || len(users) != 1 {
+		t.Fatalf("users = %v, err = %v", users, err)
+	}
+	session, err := h.Auth.Sessions.Create(ctx, users[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	get := func(path, token string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		if token != "" {
+			req.AddCookie(&http.Cookie{Name: "session", Value: token})
+		}
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		return rec
+	}
+
+	pw := get("/admin/password", session.Token)
+	if pw.Code != http.StatusOK ||
+		!strings.Contains(pw.Body.String(), `autocomplete="current-password"`) ||
+		strings.Count(pw.Body.String(), `autocomplete="new-password"`) < 2 {
+		t.Fatalf("password page autocomplete attributes missing (status=%d)", pw.Code)
+	}
+
+	usersPage := get("/admin/users", session.Token)
+	if usersPage.Code != http.StatusOK || !strings.Contains(usersPage.Body.String(), `autocomplete="new-password"`) {
+		t.Fatalf("users page should mark new passwords (status=%d)", usersPage.Code)
+	}
+
+	loginPage := get("/admin/login", "")
+	if loginPage.Code != http.StatusOK || !strings.Contains(loginPage.Body.String(), `autocomplete="current-password"`) {
+		t.Fatalf("login page should mark the current password (status=%d)", loginPage.Code)
+	}
+
+	long := strings.Repeat("a", 73)
+	form := url.Values{
+		"username": {"newstaff"},
+		"name":     {"New Staff"},
+		"email":    {""},
+		"password": {long},
+		"role":     {"manager"},
+	}
+	req := httptest.NewRequest(http.MethodPost, "/admin/users", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(&http.Cookie{Name: "session", Value: session.Token})
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "at most 72 bytes") {
+		t.Fatalf("overlong staff password status=%d body missing clear message", rec.Code)
+	}
+	after, err := h.Services.Users.GetAll(ctx)
+	if err != nil || len(after) != 1 {
+		t.Fatalf("overlong password created a user: %v, err=%v", after, err)
+	}
+}
+
 func TestRolePermissionsThroughRouter(t *testing.T) {
 	h, r := newTestRouter(t)
 	ctx := context.Background()
@@ -300,9 +398,26 @@ func TestRolePermissionsThroughRouter(t *testing.T) {
 		t.Fatalf("admin GET /admin/users = %d, want 200", rec.Code)
 	}
 
-	// The last admin cannot be demoted.
-	if rec := do(http.MethodPatch, "/admin/users/"+adminID.String()+"/role?role=user", adminSession.Token); rec.Code != http.StatusConflict {
-		t.Fatalf("demoting last admin = %d, want 409", rec.Code)
+	// Managers do not see the Users link or dashboard card; admins do.
+	if rec := do(http.MethodGet, "/admin", managerSession.Token); rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "/admin/users") {
+		t.Fatalf("manager dashboard should not link to /admin/users (status=%d)", rec.Code)
+	}
+	if rec := do(http.MethodGet, "/admin", adminSession.Token); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "/admin/users") {
+		t.Fatalf("admin dashboard should show the Users link/card (status=%d)", rec.Code)
+	}
+
+	// The last admin cannot be demoted, and the real reason is shown as a toast
+	// while the row is re-rendered unchanged.
+	recDemote := do(http.MethodPatch, "/admin/users/"+adminID.String()+"/role?role=user", adminSession.Token)
+	if recDemote.Code != http.StatusOK {
+		t.Fatalf("demoting last admin = %d, want 200 row response", recDemote.Code)
+	}
+	if !strings.Contains(recDemote.Header().Get("HX-Trigger"), "Cannot demote the last admin") {
+		t.Fatalf("demote response missing real reason toast: %q", recDemote.Header().Get("HX-Trigger"))
+	}
+	stillAdmin, err := h.Services.Users.GetByID(ctx, adminID)
+	if err != nil || stillAdmin.Role != "admin" {
+		t.Fatalf("last admin role changed: %+v, err=%v", stillAdmin, err)
 	}
 
 	// Promoting the manager works and ends that manager's sessions.

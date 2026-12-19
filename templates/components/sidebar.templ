@@ -21,8 +21,10 @@ templ Sidebar(active string, userName string, userRole string) {
 			@sidebarLink("recipes", "Recipes", active) {
 				@iconBook()
 			}
-			@sidebarLink("users", "Users", active) {
-				@iconUsers()
+			if userRole == "admin" {
+				@sidebarLink("users", "Users", active) {
+					@iconUsers()
+				}
 			}
 			@sidebarLink("reviews", "Reviews", active) {
 				@iconChat()

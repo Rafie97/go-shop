@@ -17,6 +17,22 @@ templ Input(name, label, inputType string, required bool) {
 	</div>
 }
 
+templ InputAutocomplete(name, label, inputType, autocomplete string, required bool) {
+	<div class="form-group">
+		<label for={ name } class="form-label">{ label }</label>
+		<input
+			type={ inputType }
+			id={ name }
+			name={ name }
+			autocomplete={ autocomplete }
+			class="form-input"
+			if required {
+				required
+			}
+		/>
+	</div>
+}
+
 templ InputWithValue(name, label, inputType, value string, required bool) {
 	<div class="form-group">
 		<label for={ name } class="form-label">{ label }</label>

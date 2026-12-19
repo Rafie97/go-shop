@@ -15,8 +15,8 @@ templ Login(errorMsg string) {
 			}
 
 			<form action="/admin/login" method="POST" class="admin-login-form">
-				@components.Input("username", "Username", "text", true)
-				@components.Input("password", "Password", "password", true)
+				@components.InputAutocomplete("username", "Username", "text", "username", true)
+				@components.InputAutocomplete("password", "Password", "password", "current-password", true)
 				@components.Button("Sign In", "primary")
 			</form>
 		</div>

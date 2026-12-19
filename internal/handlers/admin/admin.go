@@ -145,11 +145,12 @@ func (h *Handler) Dashboard(w http.ResponseWriter, r *http.Request) {
 		TotalUsers:    totalUsers,
 	}
 
+	user := h.getAdminUser(r)
 	if r.Header.Get("HX-Request") == "true" {
-		admin.DashboardContent(stats).Render(ctx, w)
+		admin.DashboardContent(stats, user.Role).Render(ctx, w)
 		return
 	}
-	admin.Dashboard(stats, h.getAdminUser(r)).Render(ctx, w)
+	admin.Dashboard(stats, user).Render(ctx, w)
 }
 
 func (h *Handler) Inventory(w http.ResponseWriter, r *http.Request) {
@@ -470,7 +471,23 @@ func (h *Handler) UserRole(w http.ResponseWriter, r *http.Request) {
 	user, err := h.Services.Users.UpdateRole(r.Context(), id, role)
 	if err != nil {
 		if errors.Is(err, services.ErrLastAdmin) {
-			http.Error(w, "Cannot demote the last admin", http.StatusConflict)
+			// Re-render the unchanged row and show the real reason as a toast
+			// (the generic htmx error handler would hide it).
+			row, getErr := h.Services.Users.GetByID(r.Context(), id)
+			if getErr != nil {
+				http.Error(w, "Failed to update role", http.StatusInternalServerError)
+				return
+			}
+			payload, marshalErr := json.Marshal(map[string]any{
+				"showToast": map[string]string{
+					"message": "Cannot demote the last admin — at least one admin must remain.",
+					"type":    "error",
+				},
+			})
+			if marshalErr == nil {
+				w.Header().Set("HX-Trigger", string(payload))
+			}
+			admin.UserRow(*row).Render(r.Context(), w)
 			return
 		}
 		http.Error(w, "Failed to update role", http.StatusInternalServerError)
@@ -504,6 +521,10 @@ func (h *Handler) UserCreate(w http.ResponseWriter, r *http.Request) {
 		h.renderUsersPage(w, r, "Password must be at least 8 characters.")
 		return
 	}
+	if len([]byte(password)) > auth.MaxPasswordBytes {
+		h.renderUsersPage(w, r, "Password must be at most 72 bytes.")
+		return
+	}
 
 	if _, err := h.Services.Users.CreateStaff(r.Context(), services.CreateStaffInput{
 		Username: username,
@@ -512,6 +533,10 @@ func (h *Handler) UserCreate(w http.ResponseWriter, r *http.Request) {
 		Password: password,
 		Role:     role,
 	}); err != nil {
+		if errors.Is(err, auth.ErrPasswordTooLong) {
+			h.renderUsersPage(w, r, "Password must be at most 72 bytes.")
+			return
+		}
 		if errors.Is(err, services.ErrUserExists) {
 			h.renderUsersPage(w, r, "That username or email is already in use.")
 			return
@@ -542,8 +567,16 @@ func (h *Handler) UserResetPassword(w http.ResponseWriter, r *http.Request) {
 		h.renderUsersPage(w, r, "Password must be at least 8 characters.")
 		return
 	}
+	if len([]byte(password)) > auth.MaxPasswordBytes {
+		h.renderUsersPage(w, r, "Password must be at most 72 bytes.")
+		return
+	}
 
 	if err := h.Services.Users.ResetPassword(r.Context(), id, password); err != nil {
+		if errors.Is(err, auth.ErrPasswordTooLong) {
+			h.renderUsersPage(w, r, "Password must be at most 72 bytes.")
+			return
+		}
 		if errors.Is(err, services.ErrUserNotFound) {
 			http.Error(w, "User not found", http.StatusNotFound)
 			return
@@ -623,8 +656,16 @@ func (h *Handler) PasswordChange(w http.ResponseWriter, r *http.Request) {
 		admin.PasswordPage("Password must be at least 8 characters", h.getAdminUser(r)).Render(r.Context(), w)
 		return
 	}
+	if len([]byte(newPassword)) > auth.MaxPasswordBytes {
+		admin.PasswordPage("Password must be at most 72 bytes", h.getAdminUser(r)).Render(r.Context(), w)
+		return
+	}
 
 	if err := h.Services.Users.ChangeOwnPassword(r.Context(), session.UserID, current, newPassword); err != nil {
+		if errors.Is(err, auth.ErrPasswordTooLong) {
+			admin.PasswordPage("Password must be at most 72 bytes", h.getAdminUser(r)).Render(r.Context(), w)
+			return
+		}
 		if errors.Is(err, services.ErrInvalidPassword) {
 			admin.PasswordPage("Current password is incorrect", h.getAdminUser(r)).Render(r.Context(), w)
 			return

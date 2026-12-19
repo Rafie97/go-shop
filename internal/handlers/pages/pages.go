@@ -313,6 +313,11 @@ func (h *Handler) SetupCreateAdmin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if len([]byte(password)) > auth.MaxPasswordBytes {
+		pages.Setup(2, "Password must be at most 72 bytes").Render(ctx, w)
+		return
+	}
+
 	err = h.Auth.CreateFirstAdmin(ctx, auth.RegisterInput{
 		Username: username,
 		Password: password,
