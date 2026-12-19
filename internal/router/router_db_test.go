@@ -195,7 +195,7 @@ func TestReviewApproveRefusesStaleVersion(t *testing.T) {
 	if err := h.Services.Reviews.Upsert(ctx, item.ID, author, "Shopper", 5, "Great beans"); err != nil {
 		t.Fatal(err)
 	}
-	list, err := h.Services.Reviews.ListAll(ctx)
+	list, _, err := h.Services.Reviews.ListPage(ctx, 0, 0)
 	if err != nil || len(list) != 1 {
 		t.Fatalf("ListAll = %v, err = %v", list, err)
 	}
@@ -220,7 +220,7 @@ func TestReviewApproveRefusesStaleVersion(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), "This review changed, please check it again.") {
 		t.Fatal("stale approve should show the conflict message")
 	}
-	list, _ = h.Services.Reviews.ListAll(ctx)
+	list, _, _ = h.Services.Reviews.ListPage(ctx, 0, 0)
 	if list[0].Review.Approved {
 		t.Fatal("stale approve must not publish the edited review")
 	}

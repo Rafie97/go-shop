@@ -659,10 +659,34 @@ func (h *Handler) Reviews(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) renderReviewsPage(w http.ResponseWriter, r *http.Request, message string) {
-	moderation, err := h.Services.Reviews.ListAll(r.Context())
+	page := 1
+	if raw := r.URL.Query().Get("page"); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 {
+			page = parsed
+		}
+	}
+
+	pageSize := services.ModerationPageSize
+	offset := (page - 1) * pageSize
+
+	moderation, total, err := h.Services.Reviews.ListPage(r.Context(), pageSize, offset)
 	if err != nil {
 		http.Error(w, "Failed to load reviews", http.StatusInternalServerError)
 		return
+	}
+
+	totalPages := (total + pageSize - 1) / pageSize
+	if totalPages < 1 {
+		totalPages = 1
+	}
+	if page > totalPages {
+		page = totalPages
+		offset = (page - 1) * pageSize
+		moderation, total, err = h.Services.Reviews.ListPage(r.Context(), pageSize, offset)
+		if err != nil {
+			http.Error(w, "Failed to load reviews", http.StatusInternalServerError)
+			return
+		}
 	}
 
 	rows := make([]admin.ReviewRow, 0, len(moderation))
@@ -681,10 +705,10 @@ func (h *Handler) renderReviewsPage(w http.ResponseWriter, r *http.Request, mess
 	}
 
 	if r.Header.Get("HX-Request") == "true" {
-		admin.ReviewsContent(rows, message).Render(r.Context(), w)
+		admin.ReviewsContent(rows, message, page, totalPages, total).Render(r.Context(), w)
 		return
 	}
-	admin.Reviews(rows, message, h.getAdminUser(r)).Render(r.Context(), w)
+	admin.Reviews(rows, message, page, totalPages, total, h.getAdminUser(r)).Render(r.Context(), w)
 }
 
 func (h *Handler) ReviewApprove(w http.ResponseWriter, r *http.Request) {

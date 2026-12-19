@@ -277,6 +277,10 @@ func (h *Handler) ItemReviewSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.Services.Reviews.Upsert(r.Context(), itemID, authorID, name, rating, text); err != nil {
+		if errors.Is(err, services.ErrTooManyPending) {
+			h.renderReviews(w, r, itemID, "Reviews are full right now. Please try again later.")
+			return
+		}
 		http.Error(w, "Failed to save review", http.StatusInternalServerError)
 		return
 	}

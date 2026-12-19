@@ -6,12 +6,22 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 var (
-	ErrReviewNotFound = errors.New("review not found")
-	ErrReviewChanged  = errors.New("review changed since it was loaded")
+	ErrReviewNotFound     = errors.New("review not found")
+	ErrReviewChanged      = errors.New("review changed since it was loaded")
+	ErrTooManyPending     = errors.New("too many pending reviews")
+)
+
+const (
+	// MaxPendingReviews caps how many unapproved reviews can exist at once so
+	// strangers on the LAN cannot fill the moderation queue without bound.
+	MaxPendingReviews = 100
+	// ModerationPageSize is the number of reviews shown per admin page.
+	ModerationPageSize = 25
 )
 
 type ReviewsService struct {
@@ -105,9 +115,36 @@ func (s *ReviewsService) ForItem(ctx context.Context, itemID, mineID uuid.UUID) 
 // Upsert creates or replaces the review authorID left for itemID. authorID is
 // the browser-local guest id, so reviews stay editable from that browser only.
 // New and edited reviews start hidden (approved = FALSE) until staff approve
-// them.
+// them. The number of pending reviews is capped; editing one's own pending
+// review does not count as a new one.
 func (s *ReviewsService) Upsert(ctx context.Context, itemID, authorID uuid.UUID, reviewerName string, rating int, text string) error {
-	_, err := s.pool.Exec(ctx, `
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('go-shop-reviews'))`); err != nil {
+		return err
+	}
+
+	var wasPending bool
+	err = tx.QueryRow(ctx, `SELECT NOT approved FROM reviews WHERE item_id = $1 AND reviewer_id = $2`, itemID, authorID).Scan(&wasPending)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+
+	if !wasPending {
+		var pending int
+		if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM reviews WHERE NOT approved`).Scan(&pending); err != nil {
+			return err
+		}
+		if pending >= MaxPendingReviews {
+			return ErrTooManyPending
+		}
+	}
+
+	if _, err := tx.Exec(ctx, `
 		INSERT INTO reviews (item_id, reviewer_id, reviewer_name, review_text, rating, approved)
 		VALUES ($1, $2, $3, $4, $5, FALSE)
 		ON CONFLICT (item_id, reviewer_id) DO UPDATE SET
@@ -116,12 +153,28 @@ func (s *ReviewsService) Upsert(ctx context.Context, itemID, authorID uuid.UUID,
 			reviewer_name = EXCLUDED.reviewer_name,
 			approved = FALSE,
 			updated_at = NOW()
-	`, itemID, authorID, reviewerName, text, rating)
-	return err
+	`, itemID, authorID, reviewerName, text, rating); err != nil {
+		return err
+	}
+
+	return tx.Commit(ctx)
 }
 
-// ListAll returns every review for moderation, pending ones first.
-func (s *ReviewsService) ListAll(ctx context.Context) ([]ModerationReview, error) {
+// ListPage returns one page of reviews for moderation (pending first, newest
+// first) plus the total number of reviews.
+func (s *ReviewsService) ListPage(ctx context.Context, limit, offset int) ([]ModerationReview, int, error) {
+	if limit <= 0 {
+		limit = ModerationPageSize
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	var total int
+	if err := s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM reviews`).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
 	rows, err := s.pool.Query(ctx, `
 		SELECT r.id, r.item_id, r.reviewer_id, COALESCE(r.reviewer_name, ''),
 		       COALESCE(r.review_text, ''), COALESCE(r.rating, 0), r.approved, r.created_at, r.updated_at,
@@ -129,9 +182,10 @@ func (s *ReviewsService) ListAll(ctx context.Context) ([]ModerationReview, error
 		FROM reviews r
 		JOIN items i ON i.id = r.item_id
 		ORDER BY r.approved ASC, r.created_at DESC
-	`)
+		LIMIT $1 OFFSET $2
+	`, limit, offset)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 
@@ -144,14 +198,14 @@ func (s *ReviewsService) ListAll(ctx context.Context) ([]ModerationReview, error
 			&m.Review.ReviewText, &m.Review.Rating, &m.Review.Approved,
 			&m.Review.CreatedAt, &m.Review.UpdatedAt, &m.ItemName,
 		); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		if reviewerID.Valid {
 			m.Review.ReviewerID = reviewerID.UUID
 		}
 		out = append(out, m)
 	}
-	return out, rows.Err()
+	return out, total, rows.Err()
 }
 
 // Approve publishes a review only if it is still the version staff saw. The

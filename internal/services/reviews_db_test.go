@@ -36,7 +36,7 @@ func TestForItemShowsOwnPendingReviewOnlyToAuthor(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	list, err := svc.Reviews.ListAll(ctx)
+	list, _, err := svc.Reviews.ListPage(ctx, 0, 0)
 	if err != nil || len(list) != 3 {
 		t.Fatalf("ListAll = %v, err = %v", list, err)
 	}
@@ -86,6 +86,80 @@ func TestForItemShowsOwnPendingReviewOnlyToAuthor(t *testing.T) {
 	}
 }
 
+func TestUpsertCapsPendingReviews(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	svc := services.New(pool)
+
+	item, err := svc.Items.Create(ctx, services.CreateItemInput{Name: "Beans", Barcode: "9990004"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = pool.Exec(ctx, `
+		INSERT INTO reviews (item_id, reviewer_id, reviewer_name, review_text, rating, approved)
+		SELECT $1, gen_random_uuid(), 'Shopper', 'pending', 4, FALSE FROM generate_series(1, $2)
+	`, item.ID, services.MaxPendingReviews)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A new author is refused while the pending queue is full.
+	if err := svc.Reviews.Upsert(ctx, item.ID, uuid.New(), "New", 5, "Full"); !errors.Is(err, services.ErrTooManyPending) {
+		t.Fatalf("full queue err = %v, want ErrTooManyPending", err)
+	}
+
+	// Editing an existing pending review is still allowed.
+	var reviewer uuid.UUID
+	if err := pool.QueryRow(ctx, `SELECT reviewer_id FROM reviews WHERE item_id = $1 LIMIT 1`, item.ID).Scan(&reviewer); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Reviews.Upsert(ctx, item.ID, reviewer, "Shopper", 3, "Still pending"); err != nil {
+		t.Fatalf("editing a pending review should be allowed: %v", err)
+	}
+}
+
+func TestModerationListIsPaginated(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	svc := services.New(pool)
+
+	item, err := svc.Items.Create(ctx, services.CreateItemInput{Name: "Beans", Barcode: "9990005"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 5; i++ {
+		if err := svc.Reviews.Upsert(ctx, item.ID, uuid.New(), "Shopper", 4, "review"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	page1, total, err := svc.Reviews.ListPage(ctx, 2, 0)
+	if err != nil || total != 5 || len(page1) != 2 {
+		t.Fatalf("page1 len=%d total=%d err=%v", len(page1), total, err)
+	}
+	page2, total, err := svc.Reviews.ListPage(ctx, 2, 2)
+	if err != nil || total != 5 || len(page2) != 2 {
+		t.Fatalf("page2 len=%d total=%d err=%v", len(page2), total, err)
+	}
+	page3, total, err := svc.Reviews.ListPage(ctx, 2, 4)
+	if err != nil || total != 5 || len(page3) != 1 {
+		t.Fatalf("page3 len=%d total=%d err=%v", len(page3), total, err)
+	}
+
+	// Pages do not overlap.
+	seen := map[uuid.UUID]bool{}
+	for _, m := range append(append(page1, page2...), page3...) {
+		if seen[m.Review.ID] {
+			t.Fatalf("review %v appeared on more than one page", m.Review.ID)
+		}
+		seen[m.Review.ID] = true
+	}
+	if len(seen) != 5 {
+		t.Fatalf("saw %d distinct reviews across pages, want 5", len(seen))
+	}
+}
+
 func TestApproveRequiresCurrentVersion(t *testing.T) {
 	pool := testdb.New(t)
 	ctx := context.Background()
@@ -100,7 +174,7 @@ func TestApproveRequiresCurrentVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	list, err := svc.Reviews.ListAll(ctx)
+	list, _, err := svc.Reviews.ListPage(ctx, 0, 0)
 	if err != nil || len(list) != 1 {
 		t.Fatalf("ListAll = %v, err = %v", list, err)
 	}
@@ -119,7 +193,7 @@ func TestApproveRequiresCurrentVersion(t *testing.T) {
 	if err := svc.Reviews.Approve(ctx, seen.ID, seen.UpdatedAt); !errors.Is(err, services.ErrReviewChanged) {
 		t.Fatalf("stale approve err = %v, want ErrReviewChanged", err)
 	}
-	list, _ = svc.Reviews.ListAll(ctx)
+	list, _, _ = svc.Reviews.ListPage(ctx, 0, 0)
 	if list[0].Review.Approved {
 		t.Fatal("stale approve should not publish the review")
 	}
@@ -129,7 +203,7 @@ func TestApproveRequiresCurrentVersion(t *testing.T) {
 	if err := svc.Reviews.Approve(ctx, current.ID, current.UpdatedAt); err != nil {
 		t.Fatalf("current approve: %v", err)
 	}
-	list, _ = svc.Reviews.ListAll(ctx)
+	list, _, _ = svc.Reviews.ListPage(ctx, 0, 0)
 	if !list[0].Review.Approved {
 		t.Fatal("review should be approved")
 	}
