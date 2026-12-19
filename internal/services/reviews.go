@@ -9,7 +9,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-var ErrReviewNotFound = errors.New("review not found")
+var (
+	ErrReviewNotFound = errors.New("review not found")
+	ErrReviewChanged  = errors.New("review changed since it was loaded")
+)
 
 type ReviewsService struct {
 	pool *pgxpool.Pool
@@ -147,16 +150,28 @@ func (s *ReviewsService) ListAll(ctx context.Context) ([]ModerationReview, error
 	return out, rows.Err()
 }
 
-// Approve publishes a review.
-func (s *ReviewsService) Approve(ctx context.Context, id uuid.UUID) error {
-	tag, err := s.pool.Exec(ctx, `UPDATE reviews SET approved = TRUE, updated_at = NOW() WHERE id = $1`, id)
+// Approve publishes a review only if it is still the version staff saw. The
+// caller passes the updated_at it rendered; a mismatch returns
+// ErrReviewChanged so an edited review is never approved unseen.
+func (s *ReviewsService) Approve(ctx context.Context, id uuid.UUID, updatedAt time.Time) error {
+	tag, err := s.pool.Exec(ctx,
+		`UPDATE reviews SET approved = TRUE, updated_at = NOW() WHERE id = $1 AND updated_at = $2`,
+		id, updatedAt.UTC())
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() == 0 {
+	if tag.RowsAffected() > 0 {
+		return nil
+	}
+
+	var exists bool
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM reviews WHERE id = $1)`, id).Scan(&exists); err != nil {
+		return err
+	}
+	if !exists {
 		return ErrReviewNotFound
 	}
-	return nil
+	return ErrReviewChanged
 }
 
 // Delete removes a review permanently.

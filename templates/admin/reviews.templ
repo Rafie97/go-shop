@@ -17,6 +17,7 @@ type ReviewRow struct {
 	Text         string
 	Approved     bool
 	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
 
 templ Reviews(rows []ReviewRow, message string, user *layouts.AdminUser) {
@@ -82,6 +83,7 @@ templ ReviewRowView(row ReviewRow) {
 			<div class="user-actions">
 				if !row.Approved {
 					<form action={ templ.SafeURL("/admin/reviews/" + row.ID.String() + "/approve") } method="POST">
+						<input type="hidden" name="updated_at" value={ formatReviewVersion(row.UpdatedAt) }/>
 						<button class="btn btn-primary btn-sm" type="submit">Approve</button>
 					</form>
 				}
@@ -91,6 +93,10 @@ templ ReviewRowView(row ReviewRow) {
 			</div>
 		</td>
 	</tr>
+}
+
+func formatReviewVersion(t time.Time) string {
+	return t.UTC().Format(time.RFC3339Nano)
 }
 
 func fmtRating(rating int) string {

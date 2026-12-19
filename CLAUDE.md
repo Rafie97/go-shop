@@ -73,7 +73,9 @@ in the same commit. `docs/plans/STATUS.md` is history, not current truth.
 - **Reviews**: new and edited reviews are stored with `approved = FALSE` and
   stay hidden from the item page until staff approve them at `/admin/reviews`
   (which also deletes). Reviews that existed before moderation was added keep
-  `approved = TRUE` via the column default.
+  `approved = TRUE` via the column default. Approval is optimistic: the form
+  carries the review's `updated_at` and a stale value is refused with "This
+  review changed, please check it again."
 - **First run**: requests are redirected to `/setup`, which creates the first
   admin. `POST /setup/admin` requires the one-time setup code printed in the
   server log at startup, is rejected once an admin exists, and serialises

@@ -171,6 +171,61 @@ func TestLoginRejectsOverlongUsernameBeforeThrottle(t *testing.T) {
 	}
 }
 
+func TestReviewApproveRefusesStaleVersion(t *testing.T) {
+	h, r := newTestRouter(t)
+	ctx := context.Background()
+
+	if err := h.Auth.CreateFirstAdmin(ctx, auth.RegisterInput{Username: "boss", Password: "password123", Name: "Boss"}); err != nil {
+		t.Fatal(err)
+	}
+	users, err := h.Services.Users.GetAll(ctx)
+	if err != nil || len(users) != 1 {
+		t.Fatalf("users = %v, err = %v", users, err)
+	}
+	adminSession, err := h.Auth.Sessions.Create(ctx, users[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	item, err := h.Services.Items.Create(ctx, services.CreateItemInput{Name: "Beans", Barcode: "9990002"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	author := uuid.New()
+	if err := h.Services.Reviews.Upsert(ctx, item.ID, author, "Shopper", 5, "Great beans"); err != nil {
+		t.Fatal(err)
+	}
+	list, err := h.Services.Reviews.ListAll(ctx)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("ListAll = %v, err = %v", list, err)
+	}
+	seen := list[0].Review
+
+	// Author edits the review after staff loaded the page.
+	time.Sleep(10 * time.Millisecond)
+	if err := h.Services.Reviews.Upsert(ctx, item.ID, author, "Shopper", 1, "Changed my mind"); err != nil {
+		t.Fatal(err)
+	}
+
+	form := url.Values{"updated_at": {seen.UpdatedAt.UTC().Format(time.RFC3339Nano)}}
+	req := httptest.NewRequest(http.MethodPost, "/admin/reviews/"+seen.ID.String()+"/approve", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(&http.Cookie{Name: "session", Value: adminSession.Token})
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("stale approve status = %d, want 200 page with message", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), "This review changed, please check it again.") {
+		t.Fatal("stale approve should show the conflict message")
+	}
+	list, _ = h.Services.Reviews.ListAll(ctx)
+	if list[0].Review.Approved {
+		t.Fatal("stale approve must not publish the edited review")
+	}
+}
+
 func TestRolePermissionsThroughRouter(t *testing.T) {
 	h, r := newTestRouter(t)
 	ctx := context.Background()

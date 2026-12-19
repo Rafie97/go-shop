@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
@@ -675,6 +676,7 @@ func (h *Handler) renderReviewsPage(w http.ResponseWriter, r *http.Request, mess
 			Text:         m.Review.ReviewText,
 			Approved:     m.Review.Approved,
 			CreatedAt:    m.Review.CreatedAt,
+			UpdatedAt:    m.Review.UpdatedAt,
 		})
 	}
 
@@ -686,39 +688,54 @@ func (h *Handler) renderReviewsPage(w http.ResponseWriter, r *http.Request, mess
 }
 
 func (h *Handler) ReviewApprove(w http.ResponseWriter, r *http.Request) {
-	h.setReviewAction(w, r, true)
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		http.Error(w, "Invalid ID", http.StatusBadRequest)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Invalid form", http.StatusBadRequest)
+		return
+	}
+	updatedAt, err := time.Parse(time.RFC3339Nano, r.FormValue("updated_at"))
+	if err != nil {
+		http.Error(w, "Invalid review version", http.StatusBadRequest)
+		return
+	}
+
+	if err := h.Services.Reviews.Approve(r.Context(), id, updatedAt); err != nil {
+		switch {
+		case errors.Is(err, services.ErrReviewChanged):
+			h.renderReviewsPage(w, r, "This review changed, please check it again.")
+		case errors.Is(err, services.ErrReviewNotFound):
+			http.Error(w, "Review not found", http.StatusNotFound)
+		default:
+			log.Printf("admin: approving review: %v", err)
+			http.Error(w, "Failed to update review", http.StatusInternalServerError)
+		}
+		return
+	}
+
+	http.Redirect(w, r, "/admin/reviews?msg=approved", http.StatusSeeOther)
 }
 
 func (h *Handler) ReviewDelete(w http.ResponseWriter, r *http.Request) {
-	h.setReviewAction(w, r, false)
-}
-
-func (h *Handler) setReviewAction(w http.ResponseWriter, r *http.Request, approve bool) {
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
 		http.Error(w, "Invalid ID", http.StatusBadRequest)
 		return
 	}
 
-	if approve {
-		err = h.Services.Reviews.Approve(r.Context(), id)
-	} else {
-		err = h.Services.Reviews.Delete(r.Context(), id)
-	}
-	if err != nil {
+	if err := h.Services.Reviews.Delete(r.Context(), id); err != nil {
 		if errors.Is(err, services.ErrReviewNotFound) {
 			http.Error(w, "Review not found", http.StatusNotFound)
 			return
 		}
-		log.Printf("admin: moderating review: %v", err)
+		log.Printf("admin: deleting review: %v", err)
 		http.Error(w, "Failed to update review", http.StatusInternalServerError)
 		return
 	}
 
-	if approve {
-		http.Redirect(w, r, "/admin/reviews?msg=approved", http.StatusSeeOther)
-		return
-	}
 	http.Redirect(w, r, "/admin/reviews?msg=deleted", http.StatusSeeOther)
 }
 
