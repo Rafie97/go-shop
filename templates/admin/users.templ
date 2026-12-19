@@ -7,17 +7,41 @@ import (
 	"time"
 )
 
-templ Users(users []models.User, currentUser *layouts.AdminUser) {
+templ Users(users []models.User, message string, currentUser *layouts.AdminUser) {
 	@layouts.Admin("Users", "users", currentUser) {
-		@UsersContent(users)
+		@UsersContent(users, message)
 	}
 }
 
-templ UsersContent(users []models.User) {
+templ UsersContent(users []models.User, message string) {
 	<div class="users-page">
 		<div class="users-header">
 			<h2>User Management</h2>
 		</div>
+
+		if message != "" {
+			<p class="text-muted">{ message }</p>
+		}
+
+		@components.Card() {
+			@components.CardHeader("Add staff account")
+			@components.CardBody() {
+				<form action="/admin/users" method="POST" class="users-create-form">
+					@components.Input("username", "Username", "text", true)
+					@components.Input("name", "Display Name", "text", true)
+					@components.Input("email", "Email (optional)", "email", false)
+					@components.Input("password", "Temporary Password", "password", true)
+					<div class="form-group">
+						<label for="role" class="form-label">Role</label>
+						<select id="role" name="role" class="form-select">
+							<option value="manager" selected>Manager</option>
+							<option value="admin">Admin</option>
+						</select>
+					</div>
+					@components.Button("Create staff", "primary")
+				</form>
+			}
+		}
 
 		@components.Table() {
 			<thead>
@@ -26,6 +50,7 @@ templ UsersContent(users []models.User) {
 					<th>Username</th>
 					<th>Email</th>
 					<th>Role</th>
+					<th>Status</th>
 					<th>Created</th>
 					<th>Actions</th>
 				</tr>
@@ -53,9 +78,17 @@ templ UserRow(user models.User) {
 		<td>
 			@components.RoleBadge(user.Role)
 		</td>
+		<td>
+			if user.Disabled {
+				@components.Badge("DISABLED", "danger")
+			} else {
+				@components.Badge("ACTIVE", "promo")
+			}
+		</td>
 		<td>{ formatDate(user.CreatedAt) }</td>
 		<td class="cell-actions">
-			<div class="role-buttons">
+			<div class="user-actions">
+				<div class="role-buttons">
 				<button
 					class={ "role-btn", templ.KV("active", user.Role == "user") }
 					hx-patch={ "/admin/users/" + user.ID.String() + "/role?role=user" }
@@ -80,6 +113,22 @@ templ UserRow(user models.User) {
 				>
 					Admin
 				</button>
+				</div>
+
+				<form action={ templ.SafeURL("/admin/users/" + user.ID.String() + "/password") } method="POST" class="staff-inline-form">
+					<input type="password" name="password" class="form-input" placeholder="New password" minlength="8" required/>
+					<button class="btn btn-ghost btn-sm" type="submit">Reset password</button>
+				</form>
+
+				if user.Disabled {
+					<form action={ templ.SafeURL("/admin/users/" + user.ID.String() + "/enable") } method="POST">
+						<button class="btn btn-secondary btn-sm" type="submit">Enable</button>
+					</form>
+				} else {
+					<form action={ templ.SafeURL("/admin/users/" + user.ID.String() + "/disable") } method="POST">
+						<button class="btn btn-ghost btn-sm btn-danger" type="submit">Disable</button>
+					</form>
+				}
 			</div>
 		</td>
 	</tr>

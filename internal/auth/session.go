@@ -73,7 +73,7 @@ func (sm *SessionManager) Validate(ctx context.Context, token string) (*SessionD
 		`SELECT s.user_id, s.expires_at, u.username, COALESCE(u.email, ''), COALESCE(u.name, ''), u.role
 		 FROM sessions s
 		 JOIN users u ON s.user_id = u.id
-		 WHERE s.token = $1 AND s.expires_at > NOW()`,
+		 WHERE s.token = $1 AND s.expires_at > NOW() AND NOT u.disabled`,
 		token,
 	).Scan(&session.UserID, &session.ExpiresAt, &session.Username, &session.Email, &session.Name, &session.Role)
 	if err != nil {
@@ -85,6 +85,12 @@ func (sm *SessionManager) Validate(ctx context.Context, token string) (*SessionD
 
 func (sm *SessionManager) Delete(ctx context.Context, token string) error {
 	_, err := sm.pool.Exec(ctx, `DELETE FROM sessions WHERE token = $1`, token)
+	return err
+}
+
+// DeleteForUser ends every session of one user.
+func (sm *SessionManager) DeleteForUser(ctx context.Context, userID uuid.UUID) error {
+	_, err := sm.pool.Exec(ctx, `DELETE FROM sessions WHERE user_id = $1`, userID)
 	return err
 }
 

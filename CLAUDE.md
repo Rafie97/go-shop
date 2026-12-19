@@ -40,8 +40,11 @@ in the same commit. `docs/plans/STATUS.md` is history, not current truth.
 - **Admin portal** (`/admin/*`): username + password (bcrypt cost 12), session
   token in Postgres, cookie `session` (HttpOnly, SameSite=Lax). Roles `admin`
   and `manager` pass `RequireAdmin`; user and role management is admin-only
-  (`RequireAdminRole`). The last admin cannot be demoted, and a role change
-  ends that user's sessions. Pages: dashboard, inventory, promos, store map
+  (`RequireAdminRole`). Admins create staff, reset passwords and disable
+  accounts; staff change their own password at `/admin/password`. A role
+  change, password change or disabling an account ends that user's sessions,
+  disabled accounts cannot log in, and the last enabled admin cannot be
+  demoted, disabled or removed. Pages: dashboard, inventory, promos, store map
   editor, recipes, users, device preview.
 - **First run**: requests are redirected to `/setup`, which creates the first
   admin. `POST /setup/admin` requires the one-time setup code printed in the

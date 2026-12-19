@@ -3,8 +3,10 @@ package admin
 import (
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -398,17 +400,31 @@ func (h *Handler) MapSave(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) Users(w http.ResponseWriter, r *http.Request) {
+	message := ""
+	switch r.URL.Query().Get("msg") {
+	case "created":
+		message = "Staff account created."
+	case "password":
+		message = "Password reset. That user's sessions were ended."
+	case "disabled":
+		message = "Account disabled. That user's sessions were ended."
+	case "enabled":
+		message = "Account enabled."
+	}
+	h.renderUsersPage(w, r, message)
+}
+
+func (h *Handler) renderUsersPage(w http.ResponseWriter, r *http.Request, message string) {
 	users, err := h.Services.Users.GetAll(r.Context())
 	if err != nil {
 		http.Error(w, "Failed to load users", http.StatusInternalServerError)
 		return
 	}
-
 	if r.Header.Get("HX-Request") == "true" {
-		admin.UsersContent(users).Render(r.Context(), w)
+		admin.UsersContent(users, message).Render(r.Context(), w)
 		return
 	}
-	admin.Users(users, h.getAdminUser(r)).Render(r.Context(), w)
+	admin.Users(users, message, h.getAdminUser(r)).Render(r.Context(), w)
 }
 
 func (h *Handler) UserRole(w http.ResponseWriter, r *http.Request) {
@@ -435,6 +451,173 @@ func (h *Handler) UserRole(w http.ResponseWriter, r *http.Request) {
 	}
 
 	admin.UserRow(*user).Render(r.Context(), w)
+}
+
+// UserCreate adds a staff account (manager or admin) without signing it in.
+func (h *Handler) UserCreate(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Invalid form", http.StatusBadRequest)
+		return
+	}
+
+	username := strings.TrimSpace(r.FormValue("username"))
+	name := strings.TrimSpace(r.FormValue("name"))
+	email := strings.TrimSpace(r.FormValue("email"))
+	password := r.FormValue("password")
+	role := r.FormValue("role")
+	if role != "admin" && role != "manager" {
+		role = "manager"
+	}
+
+	if username == "" || len(username) > 100 {
+		h.renderUsersPage(w, r, "Enter a username (up to 100 characters).")
+		return
+	}
+	if len(password) < 8 {
+		h.renderUsersPage(w, r, "Password must be at least 8 characters.")
+		return
+	}
+
+	if _, err := h.Services.Users.CreateStaff(r.Context(), services.CreateStaffInput{
+		Username: username,
+		Email:    email,
+		Name:     name,
+		Password: password,
+		Role:     role,
+	}); err != nil {
+		if errors.Is(err, services.ErrUserExists) {
+			h.renderUsersPage(w, r, "That username or email is already in use.")
+			return
+		}
+		log.Printf("admin: creating staff account: %v", err)
+		http.Error(w, "Failed to create staff account", http.StatusInternalServerError)
+		return
+	}
+
+	http.Redirect(w, r, "/admin/users?msg=created", http.StatusSeeOther)
+}
+
+// UserResetPassword sets a new password for another account and ends its
+// sessions.
+func (h *Handler) UserResetPassword(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		http.Error(w, "Invalid ID", http.StatusBadRequest)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Invalid form", http.StatusBadRequest)
+		return
+	}
+
+	password := r.FormValue("password")
+	if len(password) < 8 {
+		h.renderUsersPage(w, r, "Password must be at least 8 characters.")
+		return
+	}
+
+	if err := h.Services.Users.ResetPassword(r.Context(), id, password); err != nil {
+		if errors.Is(err, services.ErrUserNotFound) {
+			http.Error(w, "User not found", http.StatusNotFound)
+			return
+		}
+		log.Printf("admin: resetting password: %v", err)
+		http.Error(w, "Failed to reset password", http.StatusInternalServerError)
+		return
+	}
+
+	http.Redirect(w, r, "/admin/users?msg=password", http.StatusSeeOther)
+}
+
+func (h *Handler) setUserDisabled(w http.ResponseWriter, r *http.Request, disabled bool) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		http.Error(w, "Invalid ID", http.StatusBadRequest)
+		return
+	}
+
+	if err := h.Services.Users.SetDisabled(r.Context(), id, disabled); err != nil {
+		if errors.Is(err, services.ErrLastAdmin) {
+			h.renderUsersPage(w, r, "Cannot disable the last admin.")
+			return
+		}
+		if errors.Is(err, services.ErrUserNotFound) {
+			http.Error(w, "User not found", http.StatusNotFound)
+			return
+		}
+		log.Printf("admin: changing account status: %v", err)
+		http.Error(w, "Failed to update account", http.StatusInternalServerError)
+		return
+	}
+
+	if disabled {
+		http.Redirect(w, r, "/admin/users?msg=disabled", http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, "/admin/users?msg=enabled", http.StatusSeeOther)
+}
+
+func (h *Handler) UserDisable(w http.ResponseWriter, r *http.Request) {
+	h.setUserDisabled(w, r, true)
+}
+
+func (h *Handler) UserEnable(w http.ResponseWriter, r *http.Request) {
+	h.setUserDisabled(w, r, false)
+}
+
+// PasswordPage renders the self-service password form for logged-in staff.
+func (h *Handler) PasswordPage(w http.ResponseWriter, r *http.Request) {
+	admin.PasswordPage("", h.getAdminUser(r)).Render(r.Context(), w)
+}
+
+// PasswordChange changes the logged-in staff member's password and signs out
+// every session of that account.
+func (h *Handler) PasswordChange(w http.ResponseWriter, r *http.Request) {
+	session := auth.GetSession(r.Context())
+	if session == nil {
+		http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+		return
+	}
+
+	if err := r.ParseForm(); err != nil {
+		admin.PasswordPage("Invalid form data", h.getAdminUser(r)).Render(r.Context(), w)
+		return
+	}
+
+	current := r.FormValue("current_password")
+	newPassword := r.FormValue("new_password")
+	confirm := r.FormValue("confirm_password")
+
+	if newPassword != confirm {
+		admin.PasswordPage("New passwords do not match", h.getAdminUser(r)).Render(r.Context(), w)
+		return
+	}
+	if len(newPassword) < 8 {
+		admin.PasswordPage("Password must be at least 8 characters", h.getAdminUser(r)).Render(r.Context(), w)
+		return
+	}
+
+	if err := h.Services.Users.ChangeOwnPassword(r.Context(), session.UserID, current, newPassword); err != nil {
+		if errors.Is(err, services.ErrInvalidPassword) {
+			admin.PasswordPage("Current password is incorrect", h.getAdminUser(r)).Render(r.Context(), w)
+			return
+		}
+		log.Printf("admin: changing own password: %v", err)
+		admin.PasswordPage("Failed to change password", h.getAdminUser(r)).Render(r.Context(), w)
+		return
+	}
+
+	// ChangeOwnPassword already deleted this user's sessions; clear the cookie.
+	http.SetCookie(w, &http.Cookie{
+		Name:     "session",
+		Value:    "",
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   h.Config.SecureCookies(),
+		MaxAge:   -1,
+	})
+	http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
 }
 
 func (h *Handler) Preview(w http.ResponseWriter, r *http.Request) {

@@ -54,6 +54,7 @@ func runMigrationStatements(pool *pgxpool.Pool) error {
 			password_hash VARCHAR(255) NOT NULL,
 			name VARCHAR(255),
 			role VARCHAR(50) NOT NULL DEFAULT 'user',
+			disabled BOOLEAN NOT NULL DEFAULT FALSE,
 			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 			updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 		)`,
@@ -180,6 +181,7 @@ func runMigrationStatements(pool *pgxpool.Pool) error {
 		`CREATE INDEX IF NOT EXISTS idx_wishlists_user ON wishlists(user_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_receipts_user ON receipts(user_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_aisle_products_item ON aisle_products(item_id)`,
+		`ALTER TABLE users ADD COLUMN IF NOT EXISTS disabled BOOLEAN NOT NULL DEFAULT FALSE`,
 	}
 
 	for _, stmt := range statements {

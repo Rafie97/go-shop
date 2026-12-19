@@ -18,6 +18,7 @@ templ Admin(title string, activePage string, user *AdminUser) {
 					<div class="admin-user-info">
 						<span class="user-name">{ user.Name }</span>
 						<span class="user-role">{ user.Role }</span>
+						<a href="/admin/password" class="btn btn-ghost btn-sm">Change password</a>
 						<form action="/admin/logout" method="POST" class="logout-form">
 							<button type="submit" class="btn btn-ghost">Logout</button>
 						</form>

@@ -181,12 +181,20 @@ func New(h *handlers.Handlers) http.Handler {
 			// Preview
 			r.Get("/preview", h.Admin.Preview)
 
+			// Staff self-service (admins and managers).
+			r.Get("/password", h.Admin.PasswordPage)
+			r.Post("/password", h.Admin.PasswordChange)
+
 			// Users and roles are admin-only; managers keep everything above.
 			r.Group(func(r chi.Router) {
 				r.Use(h.Auth.RequireAdminRole)
 
 				r.Get("/users", h.Admin.Users)
+				r.Post("/users", h.Admin.UserCreate)
 				r.Patch("/users/{id}/role", h.Admin.UserRole)
+				r.Post("/users/{id}/password", h.Admin.UserResetPassword)
+				r.Post("/users/{id}/disable", h.Admin.UserDisable)
+				r.Post("/users/{id}/enable", h.Admin.UserEnable)
 			})
 		})
 	})
