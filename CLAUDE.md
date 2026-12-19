@@ -174,14 +174,21 @@ nix develop              # or: nix-shell -p go templ
 templ generate
 go vet ./...
 go build -o bin/server ./cmd/server
-ENV=development go run ./cmd/server
+go test ./...            # unit tests; DB-backed tests skip without TEST_DATABASE_URL
+
+# DB-backed tests (a throwaway schema is created and dropped per test):
+TEST_DATABASE_URL="postgres://goshop:goshop@localhost:5432/goshop?sslmode=disable" go test ./...
+
+# Local run against the docker compose dev database:
+DATABASE_URL="postgres://goshop:goshop@localhost:5432/goshop?sslmode=disable" go run ./cmd/server
 
 # Windows local preview (starts docker db, builds, runs):
 powershell -ExecutionPolicy Bypass -File scripts/dev-windows.ps1
 ```
 
-There are no automated tests yet. Manual checks are tracked in
-`docs/plans/STATUS.md`.
+DB-backed tests use `internal/testdb`, which creates and drops an isolated
+Postgres schema per test and skips when `TEST_DATABASE_URL` is unset. Manual
+checks are tracked in `docs/plans/STATUS.md`.
 
 ## Known gaps (reviewed 2026-12-18)
 
