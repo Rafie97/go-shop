@@ -66,6 +66,10 @@ in the same commit. `docs/plans/STATUS.md` is history, not current truth.
   customer base layout (not the scan page) so HTMX navigation from another tab
   to Scan starts the camera; leaving the page stops the stream, the ZXing
   controls and the BarcodeDetector animation-frame loop (generation guard).
+  Every `initScanner` bumps the generation first; after `getUserMedia` (and
+  the ZXing load) resolves it checks the generation and that its video
+  element is still in the page, and stops the new stream's tracks instead of
+  attaching them if the shopper left during the permission prompt.
 
 ## Current state (2026-12)
 
@@ -250,6 +254,10 @@ DATABASE_URL="postgres://goshop:goshop@localhost:5432/goshop?sslmode=disable" go
 # Windows local preview (starts docker db, builds, runs):
 powershell -ExecutionPolicy Bypass -File scripts/dev-windows.ps1
 ```
+
+Browser-side lifecycle tests (no npm dependencies, Node 18+):
+`node --test scripts/js-tests/*.test.js` loads `static/js/scanner.js` into a
+tiny fake DOM.
 
 DB-backed tests use `internal/testdb`, which creates and drops an isolated
 Postgres schema per test and skips when `TEST_DATABASE_URL` is unset. Manual

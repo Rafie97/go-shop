@@ -12,10 +12,11 @@ async function initScanner() {
   const video = document.getElementById('scanner-video');
   if (!video) return;
 
-  // Starting a new scan page: tear down a stream/loop left from a previous visit.
-  if (videoStream || zxingControls || nativeScanning) {
-    stopScanner();
-  }
+  // Starting a new scan page: tear down a stream/loop left from a previous
+  // visit, and bump the generation so an earlier initScanner that is still
+  // waiting on getUserMedia knows it is stale.
+  stopScanner();
+  const generation = scanGeneration;
   scannerActive = true;
   const toggleButton = document.getElementById('scanner-toggle');
   if (toggleButton) {
@@ -42,8 +43,16 @@ async function initScanner() {
       }
     });
   } catch (err) {
+    if (isStale(generation, video)) return;
     console.error('Camera access denied:', err);
     showPermissionDenied();
+    return;
+  }
+
+  // The shopper may have left the scan page while the permission prompt was
+  // open. Never attach (or leave running) a camera nobody is looking at.
+  if (isStale(generation, video)) {
+    stream.getTracks().forEach(track => track.stop());
     return;
   }
 
@@ -55,12 +64,22 @@ async function initScanner() {
       initNativeScanner(video);
     } else {
       await loadZXing();
+      if (isStale(generation, video)) return;
       initZXingScanner(video);
     }
   } catch (err) {
+    if (isStale(generation, video)) return;
     console.error('Scanner library failed to load:', err);
     showScannerUnavailable();
   }
+}
+
+// isStale reports whether an initScanner call has been superseded: the
+// generation moved on (stopScanner or a newer initScanner ran) or its video
+// element is no longer in the page.
+function isStale(generation, video) {
+  return generation !== scanGeneration || !video.isConnected ||
+    document.getElementById('scanner-video') !== video;
 }
 
 function initNativeScanner(video) {
