@@ -13,6 +13,7 @@ var (
 	ErrInvalidCredentials = errors.New("invalid username or password")
 	ErrUserNotFound       = errors.New("user not found")
 	ErrUserExists         = errors.New("user already exists")
+	ErrSetupComplete      = errors.New("setup already complete")
 )
 
 type Auth struct {
@@ -77,6 +78,44 @@ func (a *Auth) Register(ctx context.Context, input RegisterInput) (*SessionData,
 
 	// Create session
 	return a.Sessions.Create(ctx, userID)
+}
+
+// CreateFirstAdmin creates the initial admin account. Concurrent setup
+// requests are serialised with an advisory transaction lock and the admin
+// count is re-checked inside the transaction, so only one request can win and
+// a second request is rejected with ErrSetupComplete once an admin exists.
+func (a *Auth) CreateFirstAdmin(ctx context.Context, input RegisterInput) error {
+	hash, err := HashPassword(input.Password)
+	if err != nil {
+		return err
+	}
+
+	tx, err := a.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('go-shop-setup'))`); err != nil {
+		return err
+	}
+
+	var admins int
+	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE role = 'admin'`).Scan(&admins); err != nil {
+		return err
+	}
+	if admins > 0 {
+		return ErrSetupComplete
+	}
+
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO users (username, email, password_hash, name, role)
+		VALUES ($1, NULLIF($2, ''), $3, $4, 'admin')
+	`, input.Username, input.Email, hash, input.Name); err != nil {
+		return err
+	}
+
+	return tx.Commit(ctx)
 }
 
 type LoginInput struct {

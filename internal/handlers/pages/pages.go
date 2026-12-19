@@ -5,7 +5,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
-	"strconv"
+	"strings"
 
 	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
@@ -258,47 +258,77 @@ func (h *Handler) Setup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	step := 1
-	if s := r.URL.Query().Get("step"); s != "" {
-		step, _ = strconv.Atoi(s)
+	if r.URL.Query().Get("step") == "2" {
+		step = 2
 	}
 
 	pages.Setup(step, "").Render(r.Context(), w)
 }
 
+// SetupCreateAdmin creates the first admin. It is rejected once an admin
+// exists, and the one-time setup code printed in the server log is required.
+// The database transaction re-checks the admin count, so two concurrent
+// requests cannot both succeed.
 func (h *Handler) SetupCreateAdmin(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil {
-		pages.Setup(2, "Invalid form data").Render(r.Context(), w)
+	ctx := r.Context()
+
+	isComplete, err := h.Services.Setup.IsComplete(ctx)
+	if err != nil {
+		http.Error(w, "Failed to check setup status", http.StatusInternalServerError)
+		return
+	}
+	if isComplete {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
 
-	username := r.FormValue("username")
+	if err := r.ParseForm(); err != nil {
+		pages.Setup(2, "Invalid form data").Render(ctx, w)
+		return
+	}
+
+	if !h.Services.Setup.VerifyCode(r.FormValue("setup_code")) {
+		pages.Setup(2, "Invalid setup code. Use the code printed in the server log.").Render(ctx, w)
+		return
+	}
+
+	username := strings.TrimSpace(r.FormValue("username"))
 	password := r.FormValue("password")
 	confirmPassword := r.FormValue("confirm_password")
-	name := r.FormValue("name")
-	email := r.FormValue("email")
+	name := strings.TrimSpace(r.FormValue("name"))
+	email := strings.TrimSpace(r.FormValue("email"))
+
+	if username == "" || len(username) > 100 {
+		pages.Setup(2, "Enter a username (up to 100 characters)").Render(ctx, w)
+		return
+	}
 
 	if password != confirmPassword {
-		pages.Setup(2, "Passwords do not match").Render(r.Context(), w)
+		pages.Setup(2, "Passwords do not match").Render(ctx, w)
 		return
 	}
 
 	if len(password) < 8 {
-		pages.Setup(2, "Password must be at least 8 characters").Render(r.Context(), w)
+		pages.Setup(2, "Password must be at least 8 characters").Render(ctx, w)
 		return
 	}
 
-	_, err := h.Auth.Register(r.Context(), auth.RegisterInput{
+	err = h.Auth.CreateFirstAdmin(ctx, auth.RegisterInput{
 		Username: username,
 		Password: password,
 		Name:     name,
 		Email:    email,
-		Role:     "admin",
 	})
+	if errors.Is(err, auth.ErrSetupComplete) {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
 	if err != nil {
-		pages.Setup(2, "Failed to create admin: "+err.Error()).Render(r.Context(), w)
+		log.Printf("setup: creating first admin: %v", err)
+		pages.Setup(2, "Failed to create admin. Check the server log.").Render(ctx, w)
 		return
 	}
 
-	http.Redirect(w, r, "/setup?step=3", http.StatusSeeOther)
+	http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
 }
 

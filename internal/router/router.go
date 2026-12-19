@@ -43,6 +43,30 @@ func New(h *handlers.Handlers) http.Handler {
 		}
 	}
 
+	// Until an admin exists, every request (except setup, static files and the
+	// API) is sent to /setup so a fresh install cannot be used before setup.
+	requireSetup := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			path := r.URL.Path
+			if strings.HasPrefix(path, "/setup") ||
+				strings.HasPrefix(path, "/static/") ||
+				strings.HasPrefix(path, "/api/") {
+				next.ServeHTTP(w, r)
+				return
+			}
+			complete, err := h.Services.Setup.IsComplete(r.Context())
+			if err != nil {
+				http.Error(w, "Failed to check setup status", http.StatusInternalServerError)
+				return
+			}
+			if !complete {
+				http.Redirect(w, r, "/setup", http.StatusSeeOther)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+
 	// Middleware
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
@@ -52,6 +76,7 @@ func New(h *handlers.Handlers) http.Handler {
 	if h.Config.PublicURL != nil {
 		r.Use(redirectToPublicURL(h.Config.PublicURL))
 	}
+	r.Use(requireSetup)
 	r.Use(h.Auth.SessionMiddleware)
 
 	// Static files

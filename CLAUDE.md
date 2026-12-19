@@ -41,8 +41,10 @@ in the same commit. `docs/plans/STATUS.md` is history, not current truth.
   token in Postgres, cookie `session` (HttpOnly, SameSite=Lax). Roles `admin`
   and `manager` pass `RequireAdmin`. Pages: dashboard, inventory, promos,
   store map editor, recipes, users, device preview.
-- **First run**: `/setup` creates the first admin and redirects home once an
-  admin exists. See the backlog about guarding `POST /setup/admin`.
+- **First run**: requests are redirected to `/setup`, which creates the first
+  admin. `POST /setup/admin` requires the one-time setup code printed in the
+  server log at startup, is rejected once an admin exists, and serialises
+  concurrent requests with a Postgres advisory lock.
 - **JSON API**: `/api/health`, `/api/setup/status`,
   `/api/items/barcode/{barcode}`.
 - **Backend**: Go 1.23+ (chi, pgx/v5, templ, skip2/go-qrcode), PostgreSQL.
@@ -153,14 +155,11 @@ There are no automated tests yet. Manual checks are tracked in
 
 ## Known gaps (reviewed 2026-12-18)
 
-- [ ] **P0** `POST /setup/admin` (`pages.SetupCreateAdmin`) never checks
-      whether an admin already exists: anyone on the network can create a new
-      admin at any time. Guard with `Setup.IsComplete` and redirect/404 when
-      setup is already done.
-- [ ] **P0/P1** First-run discovery: `setupCheckMiddleware` in `router.go` is
-      dead code and `/` never redirects to `/setup`, so a fresh install relies
-      on knowing the URL. Wire the guard (skip `/setup`, `/admin/login`,
-      `/static`, `/api/health`) or redirect in `Home`.
+- [x] **P0** Setup guard: `POST /setup/admin` requires the one-time setup code
+      printed in the server log, is rejected once an admin exists, and two
+      concurrent requests cannot both succeed (advisory lock in
+      `Auth.CreateFirstAdmin`). First-run redirect middleware sends other
+      requests to `/setup` until an admin exists.
 - [x] **P1** LAN HTTP vs production: replaced `ENV` with optional `PUBLIC_URL`
       (HTTPS redirect, `Secure` cookies, `/connect` origin) and
       `TRUSTED_PROXIES`-gated `X-Forwarded-*` handling in `internal/reqinfo`.

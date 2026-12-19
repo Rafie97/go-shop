@@ -33,6 +33,13 @@ func main() {
 	}
 
 	svc := services.New(pool)
+	setupDone, err := svc.Setup.IsComplete(context.Background())
+	if err != nil {
+		log.Fatalf("Failed to check setup status: %v", err)
+	}
+	if !setupDone {
+		log.Printf("First-run setup required: open /setup and enter this one-time setup code: %s", svc.Setup.Code())
+	}
 	h := handlers.New(svc, cfg, pool)
 	r := router.New(h)
 
