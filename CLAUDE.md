@@ -22,8 +22,9 @@ in the same commit. `docs/plans/STATUS.md` is history, not current truth.
   accounts; staff change their own password.
 - Guest identity: each browser gets a random guest ID in a server-signed
   `goshop_guest` cookie (HttpOnly, SameSite=Lax, Secure when `PUBLIC_URL` is
-  https; HMAC key generated once and stored in `app_settings` under
-  `guest_cookie_key`). The guest ID is used **only** for rate limits — carts
+  https; signed with a key derived (`internal/keys`, purpose
+  `guest-cookie`) from the secret generated once and stored in
+  `app_settings` under `guest_cookie_key`). The guest ID is used **only** for rate limits — carts
   and receipts stay in localStorage and review authorship still uses the
   `X-Guest-Id` header. A client that discards the cookie is not trusted; it
   just falls back to the per-IP limits.
@@ -33,18 +34,22 @@ in the same commit. `docs/plans/STATUS.md` is history, not current truth.
   Limits: staff login has no per-IP failure lockout — attempts for one
   username run one at a time, failures for that account add a growing delay
   (500ms doubling to 8s, reset on success, 15-minute expiry), at most 4
-  password checks run at once, and the waiting queue is capped per username
+  password checks run at once (3 shared, 1 reserved for known staff
+  devices), and the waiting queue is capped per username
   (3) and per IP (5); total waiting (queue plus delay) is capped at 9s, and
   a full queue or a wait past that budget renders the login page with a
   "try again" message and status 429. Known staff devices: after a
-  successful staff login the browser gets a signed `goshop_staff_device`
-  cookie (user ID, random device ID, the user's `users.device_epoch`;
-  HttpOnly, SameSite=Strict, Path=/admin, Secure when `PUBLIC_URL` is https,
-  400 days; key derived from the persisted app key with a different purpose
-  than the guest cookie). A login with a valid device cookie for that
-  username uses its own lane keyed by device — own queue, own failure delay,
-  reserved password-check slots, no IP queue — so guesses without the cookie
-  (even from the same IP) cannot delay or block it. The cookie never
+  successful staff login the browser gets a signed per-user
+  `goshop_staff_device_<user id prefix>` cookie (user ID, random device ID,
+  the `users.device_epoch` read by that login; HttpOnly, SameSite=Strict,
+  Path=/admin, Secure when `PUBLIC_URL` is https, 400 days; key derived with
+  purpose `staff-device`), so several staff on one shared computer are each
+  remembered. A login with a valid device cookie for that username uses its
+  own lane keyed by device — own queue, own failure delay, the reserved
+  password-check slot, no IP queue — so guesses without the cookie (even
+  from the same IP) cannot delay or block it. A wrong password from a known
+  device also counts against the account lane (no extra guessing lane), but
+  account-lane failures never slow the device lane. The cookie never
   replaces the password; a password reset/change or disabling the account
   bumps `device_epoch`, which invalidates every device cookie of that user.
   Usernames over 100

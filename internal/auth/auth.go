@@ -101,11 +101,12 @@ func (a *Auth) Login(ctx context.Context, input LoginInput) (*SessionData, error
 	var userID uuid.UUID
 	var hash string
 	var disabled bool
+	var epoch int
 
 	err := a.pool.QueryRow(ctx,
-		`SELECT id, password_hash, disabled FROM users WHERE username = $1`,
+		`SELECT id, password_hash, disabled, device_epoch FROM users WHERE username = $1`,
 		input.Username,
-	).Scan(&userID, &hash, &disabled)
+	).Scan(&userID, &hash, &disabled, &epoch)
 	if err != nil {
 		CheckPassword(input.Password, dummyPasswordHash)
 		return nil, ErrInvalidCredentials
@@ -118,7 +119,12 @@ func (a *Auth) Login(ctx context.Context, input LoginInput) (*SessionData, error
 		return nil, ErrInvalidCredentials
 	}
 
-	return a.Sessions.Create(ctx, userID)
+	session, err := a.Sessions.Create(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	session.DeviceEpoch = epoch
+	return session, nil
 }
 
 func (a *Auth) Logout(ctx context.Context, token string) error {

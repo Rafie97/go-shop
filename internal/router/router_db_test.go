@@ -458,7 +458,7 @@ func postLogin(r http.Handler, username, password, remoteAddr string, cookies ..
 
 func deviceCookie(rec *httptest.ResponseRecorder) *http.Cookie {
 	for _, c := range rec.Result().Cookies() {
-		if c.Name == auth.DeviceCookieName && c.Value != "" {
+		if strings.HasPrefix(c.Name, auth.DeviceCookieName) && c.Value != "" {
 			return c
 		}
 	}
@@ -493,7 +493,9 @@ func TestKnownDeviceLoginSurvivesGuessFlood(t *testing.T) {
 	floodCtx, stop := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	var busy atomic.Int64
-	for i := 0; i < 4; i++ {
+	// More parallel guesses than the account queue (1 + 3) holds, so the
+	// queue stays full and extra attempts are refused.
+	for i := 0; i < 6; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -532,7 +534,9 @@ func TestKnownDeviceLoginSurvivesGuessFlood(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("flood requests refused as busy: %d", busy.Load())
+	if busy.Load() == 0 {
+		t.Fatal("flood never filled the account queue; the test is not exercising the lockout")
+	}
 }
 
 // A device cookie is not a password and is invalidated by a password reset,
@@ -591,6 +595,31 @@ func TestDeviceCookieInvalidation(t *testing.T) {
 	}
 	if known("mia") {
 		t.Fatal("device cookie still valid after the account was disabled")
+	}
+
+	// A shared store computer keeps one device cookie per staff member, so
+	// a later login by someone else does not forget the earlier one.
+	miaRec := postLogin(r, "mia", "newpassword1", "192.168.1.30:1")
+	bossRec := postLogin(r, "boss", "password123", "192.168.1.30:1")
+	miaDev, bossDev := deviceCookie(miaRec), deviceCookie(bossRec)
+	if miaDev == nil || bossDev == nil || miaDev.Name == bossDev.Name {
+		t.Fatalf("per-user device cookies: mia=%v boss=%v", miaDev, bossDev)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/admin/login", nil)
+	req.AddCookie(miaDev)
+	req.AddCookie(bossDev)
+	if _, ok := h.Auth.KnownDevice(ctx, req, "mia"); !ok {
+		t.Fatal("mia not recognised on a browser that also holds boss's cookie")
+	}
+	if _, ok := h.Auth.KnownDevice(ctx, req, "boss"); !ok {
+		t.Fatal("boss not recognised on a browser that also holds mia's cookie")
+	}
+	// A valid cookie copied under another user's cookie name is ignored.
+	swapped := &http.Cookie{Name: bossDev.Name, Value: miaDev.Value}
+	req = httptest.NewRequest(http.MethodPost, "/admin/login", nil)
+	req.AddCookie(swapped)
+	if _, ok := h.Auth.KnownDevice(ctx, req, "mia"); ok {
+		t.Fatal("device cookie accepted under the wrong cookie name")
 	}
 }
 

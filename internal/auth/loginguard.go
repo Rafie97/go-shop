@@ -58,22 +58,33 @@ type LoginAttempt struct {
 	ipKey   string // empty for the device lane
 	checks  chan struct{}
 	account *guardAccount
+	// accountKey is set for device-lane attempts: a wrong password from a
+	// known device also counts against the account lane (slowing guessers
+	// without a device cookie), never against the device's own queue.
+	accountKey string
 }
 
 // DefaultMaxLoginWait keeps queue time plus failure delay well under the
 // server's 15s WriteTimeout and under the 10s the login page promises.
 const DefaultMaxLoginWait = 9 * time.Second
 
+// NewLoginGuard builds a guard. maxChecks is the total number of password
+// checks that may run at once; a quarter of them (at least one) is reserved
+// for the known-device lane and the rest serve everyone else.
 func NewLoginGuard(maxChecks, maxAccountQueue, maxIPQueue int, baseDelay, maxDelay time.Duration) *LoginGuard {
-	deviceSlots := maxChecks / 2
+	deviceSlots := maxChecks / 4
 	if deviceSlots < 1 {
 		deviceSlots = 1
+	}
+	shared := maxChecks - deviceSlots
+	if shared < 1 {
+		shared = 1
 	}
 	return &LoginGuard{
 		accounts:     make(map[string]*guardAccount),
 		devices:      make(map[string]*guardAccount),
 		ips:          make(map[string]int),
-		checks:       make(chan struct{}, maxChecks),
+		checks:       make(chan struct{}, shared),
 		deviceChecks: make(chan struct{}, deviceSlots),
 		baseDelay:    baseDelay,
 		maxDelay:     maxDelay,
@@ -102,9 +113,14 @@ func (g *LoginGuard) Acquire(ctx context.Context, username, ipKey string) (*Logi
 
 // AcquireDevice is Acquire for a browser with a verified staff device
 // cookie. It is keyed by device ID, ignores IP queues and uses the reserved
-// password-check slots.
-func (g *LoginGuard) AcquireDevice(ctx context.Context, deviceID string) (*LoginAttempt, error) {
-	return g.acquire(ctx, g.devices, deviceID, "", g.deviceChecks)
+// password-check slots. username is only used to record a failure against
+// the account lane as well.
+func (g *LoginGuard) AcquireDevice(ctx context.Context, deviceID, username string) (*LoginAttempt, error) {
+	a, err := g.acquire(ctx, g.devices, deviceID, "", g.deviceChecks)
+	if a != nil {
+		a.accountKey = strings.ToLower(strings.TrimSpace(username))
+	}
+	return a, err
 }
 
 func (g *LoginGuard) acquire(parent context.Context, lane map[string]*guardAccount, key, ipKey string, checks chan struct{}) (*LoginAttempt, error) {
@@ -227,6 +243,18 @@ func (a *LoginAttempt) Release(success bool) {
 		a.account.failures = 0
 	} else {
 		a.account.failures++
+		if a.accountKey != "" {
+			acct, ok := g.accounts[a.accountKey]
+			if !ok && (len(g.accounts) < g.maxAccounts || evictOldestLocked(g.accounts, a.accountKey)) {
+				acct = &guardAccount{}
+				g.accounts[a.accountKey] = acct
+				ok = true
+			}
+			if ok {
+				acct.failures++
+				acct.seen = g.now()
+			}
+		}
 	}
 	a.account.seen = g.now()
 	g.handoffLocked(a.account)

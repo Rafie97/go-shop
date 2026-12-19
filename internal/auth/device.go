@@ -11,21 +11,23 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/rafa/go-shop/internal/keys"
 )
 
-// DeviceCookieName is the cookie that marks a browser where a staff member
-// has already logged in successfully. It never replaces the password: it only
-// moves that browser's login attempts into a separate queue that strangers
-// cannot fill.
+// DeviceCookieName prefixes the cookies that mark a browser where a staff
+// member has already logged in successfully. Each user gets their own cookie
+// (DeviceCookieName + "_" + part of the user ID), so on a shared store
+// computer every staff member who logged in there stays recognised. A device
+// cookie never replaces the password: it only moves that browser's login
+// attempts into a separate queue that strangers cannot fill.
 const DeviceCookieName = "goshop_staff_device"
+
+// maxDeviceCookies bounds how many device cookies one request is checked for.
+const maxDeviceCookies = 10
 
 const (
 	deviceCookieVersion = "d1"
 	deviceCookieMaxAge  = 400 * 24 * 60 * 60 // 400 days (browser cap)
-	// deviceKeyPurpose derives the device signing key from the shared app key,
-	// so a guest cookie signature can never verify as a device cookie (or the
-	// other way round).
-	deviceKeyPurpose = "go-shop/staff-device/v1"
 )
 
 // DeviceToken is the signed content of a staff device cookie. Epoch is the
@@ -44,11 +46,16 @@ type DeviceCookies struct {
 }
 
 // NewDeviceCookies derives a purpose-specific key from baseKey (the persisted
-// app signing key).
+// app signing key). The guest cookie derives its own key from the same base
+// with a different label (see keys.DeriveKey), so neither cookie can verify
+// as the other and neither signer ever outputs the other's key.
 func NewDeviceCookies(baseKey []byte, secure bool) *DeviceCookies {
-	mac := hmac.New(sha256.New, baseKey)
-	mac.Write([]byte(deviceKeyPurpose))
-	return &DeviceCookies{key: mac.Sum(nil), secure: secure}
+	return &DeviceCookies{key: keys.DeriveKey(baseKey, keys.PurposeStaffDevice), secure: secure}
+}
+
+// CookieName is the per-user device cookie name.
+func CookieName(userID uuid.UUID) string {
+	return DeviceCookieName + "_" + strings.ReplaceAll(userID.String(), "-", "")[:16]
 }
 
 // NewDeviceID returns a random device identifier.
@@ -100,23 +107,32 @@ func (d *DeviceCookies) Decode(value string) (DeviceToken, bool) {
 	return DeviceToken{UserID: userID, DeviceID: parts[2], Epoch: epoch}, true
 }
 
-// FromRequest returns the verified device token from the request, if any.
-func (d *DeviceCookies) FromRequest(r *http.Request) (DeviceToken, bool) {
+// FromRequest returns every signature-valid device token on the request
+// (at most maxDeviceCookies), whatever user they belong to.
+func (d *DeviceCookies) FromRequest(r *http.Request) []DeviceToken {
 	if d == nil {
-		return DeviceToken{}, false
+		return nil
 	}
-	c, err := r.Cookie(DeviceCookieName)
-	if err != nil {
-		return DeviceToken{}, false
+	var out []DeviceToken
+	for _, c := range r.Cookies() {
+		if len(out) >= maxDeviceCookies {
+			break
+		}
+		if !strings.HasPrefix(c.Name, DeviceCookieName) {
+			continue
+		}
+		if tok, ok := d.Decode(c.Value); ok && c.Name == CookieName(tok.UserID) {
+			out = append(out, tok)
+		}
 	}
-	return d.Decode(c.Value)
+	return out
 }
 
 // Cookie builds the device cookie. It is scoped to /admin and SameSite=Strict
 // because only the staff login form needs it.
 func (d *DeviceCookies) Cookie(t DeviceToken) *http.Cookie {
 	return &http.Cookie{
-		Name:     DeviceCookieName,
+		Name:     CookieName(t.UserID),
 		Value:    d.Encode(t),
 		Path:     "/admin",
 		HttpOnly: true,
@@ -131,34 +147,36 @@ func (d *DeviceCookies) Cookie(t DeviceToken) *http.Cookie {
 // that username, the account is enabled and the cookie's epoch is current.
 // Requests without a signature-valid cookie never touch the database here.
 func (a *Auth) KnownDevice(ctx context.Context, r *http.Request, username string) (DeviceToken, bool) {
-	tok, ok := a.Devices.FromRequest(r)
-	if !ok {
+	tokens := a.Devices.FromRequest(r)
+	if len(tokens) == 0 {
 		return DeviceToken{}, false
 	}
-	var dbUsername string
+	var userID uuid.UUID
 	var epoch int
 	var disabled bool
 	err := a.pool.QueryRow(ctx,
-		`SELECT username, device_epoch, disabled FROM users WHERE id = $1`, tok.UserID,
-	).Scan(&dbUsername, &epoch, &disabled)
-	if err != nil || disabled || dbUsername != username || epoch != tok.Epoch {
+		`SELECT id, device_epoch, disabled FROM users WHERE username = $1`, username,
+	).Scan(&userID, &epoch, &disabled)
+	if err != nil || disabled {
 		return DeviceToken{}, false
 	}
-	return tok, true
+	for _, tok := range tokens {
+		if tok.UserID == userID && tok.Epoch == epoch {
+			return tok, true
+		}
+	}
+	return DeviceToken{}, false
 }
 
-// DeviceCookieFor issues a device cookie for userID, keeping deviceID when it
-// is non-empty (an already known device) and using the user's current epoch.
-func (a *Auth) DeviceCookieFor(ctx context.Context, userID uuid.UUID, deviceID string) (*http.Cookie, error) {
+// DeviceCookieFor issues a device cookie for userID with the device_epoch the
+// login read (so a reset racing the login cannot be skipped), keeping
+// deviceID when it is non-empty (an already known device).
+func (a *Auth) DeviceCookieFor(userID uuid.UUID, epoch int, deviceID string) *http.Cookie {
 	if a.Devices == nil {
-		return nil, nil
-	}
-	var epoch int
-	if err := a.pool.QueryRow(ctx, `SELECT device_epoch FROM users WHERE id = $1`, userID).Scan(&epoch); err != nil {
-		return nil, err
+		return nil
 	}
 	if deviceID == "" {
 		deviceID = NewDeviceID()
 	}
-	return a.Devices.Cookie(DeviceToken{UserID: userID, DeviceID: deviceID, Epoch: epoch}), nil
+	return a.Devices.Cookie(DeviceToken{UserID: userID, DeviceID: deviceID, Epoch: epoch})
 }

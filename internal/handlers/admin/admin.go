@@ -78,7 +78,7 @@ func (h *Handler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 	var attempt *auth.LoginAttempt
 	var err error
 	if knownDevice {
-		attempt, err = h.Auth.LoginGuard.AcquireDevice(r.Context(), device.DeviceID)
+		attempt, err = h.Auth.LoginGuard.AcquireDevice(r.Context(), device.DeviceID, username)
 	} else {
 		ipKey := reqinfo.IPKey(reqinfo.Get(r.Context()).ClientIP)
 		attempt, err = h.Auth.LoginGuard.Acquire(r.Context(), username, ipKey)
@@ -125,9 +125,7 @@ func (h *Handler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 	if knownDevice {
 		deviceID = device.DeviceID
 	}
-	if c, err := h.Auth.DeviceCookieFor(r.Context(), session.UserID, deviceID); err != nil {
-		log.Printf("staff device cookie: %v", err)
-	} else if c != nil {
+	if c := h.Auth.DeviceCookieFor(session.UserID, session.DeviceEpoch, deviceID); c != nil {
 		http.SetCookie(w, c)
 	}
 

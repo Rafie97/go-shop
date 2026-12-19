@@ -64,13 +64,28 @@ async function initScanner() {
       initNativeScanner(video);
     } else {
       await loadZXing();
-      if (isStale(generation, video)) return;
+      if (isStale(generation, video)) {
+        releaseStream(stream);
+        return;
+      }
       initZXingScanner(video);
     }
   } catch (err) {
-    if (isStale(generation, video)) return;
+    if (isStale(generation, video)) {
+      releaseStream(stream);
+      return;
+    }
     console.error('Scanner library failed to load:', err);
     showScannerUnavailable();
+  }
+}
+
+// releaseStream stops a stream that belongs to a page we left, even if no
+// stopScanner ran (for example an htmx history restore).
+function releaseStream(stream) {
+  stream.getTracks().forEach(track => track.stop());
+  if (videoStream === stream) {
+    videoStream = null;
   }
 }
 

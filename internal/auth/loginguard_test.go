@@ -259,7 +259,7 @@ func TestLoginGuardDeviceLaneIgnoresAccountFlood(t *testing.T) {
 
 	for i := 0; i < 5; i++ {
 		start := time.Now()
-		att, err := g.AcquireDevice(context.Background(), "device-1")
+		att, err := g.AcquireDevice(context.Background(), "device-1", "alice")
 		if err != nil {
 			t.Fatalf("device attempt %d: %v", i, err)
 		}
@@ -274,14 +274,15 @@ func TestLoginGuardDeviceLaneIgnoresAccountFlood(t *testing.T) {
 
 func TestLoginGuardDeviceFailuresAreSeparate(t *testing.T) {
 	g := NewLoginGuard(4, 3, 5, 60*time.Millisecond, 60*time.Millisecond)
-	att, err := g.AcquireDevice(context.Background(), "dev")
+	att, err := g.AcquireDevice(context.Background(), "dev", "alice")
 	if err != nil {
 		t.Fatal(err)
 	}
 	att.Release(false)
 
+	// The device's own lane pays its own failure delay.
 	start := time.Now()
-	att, err = g.AcquireDevice(context.Background(), "dev")
+	att, err = g.AcquireDevice(context.Background(), "dev", "alice")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,9 +290,31 @@ func TestLoginGuardDeviceFailuresAreSeparate(t *testing.T) {
 	if d := time.Since(start); d < 50*time.Millisecond {
 		t.Fatalf("device failure delay = %v, want >= 60ms", d)
 	}
-	// The account lane for any username is unaffected.
-	if d := acquireRelease(t, g, "dev", "ip1", true); d > 30*time.Millisecond {
-		t.Fatalf("account lane delayed by device failure: %v", d)
+	// A wrong password from a known device also slows guessers without a
+	// device cookie on that account (no extra guessing lane)...
+	if d := acquireRelease(t, g, "alice", "ip1", true); d < 50*time.Millisecond {
+		t.Fatalf("account lane not slowed by a device-lane failure: %v", d)
+	}
+	// ...but account-lane failures never slow the device lane.
+	for i := 0; i < 3; i++ {
+		acquireRelease(t, g, "alice", "ip1", false)
+	}
+	start = time.Now()
+	att, err = g.AcquireDevice(context.Background(), "dev", "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	att.Release(true)
+	if d := time.Since(start); d > 30*time.Millisecond {
+		t.Fatalf("device lane delayed by account failures: %v", d)
+	}
+}
+
+// The known-device slots are reserved out of maxChecks, not added to it.
+func TestLoginGuardReservesDeviceChecksWithinTotal(t *testing.T) {
+	g := NewLoginGuard(4, 3, 5, 0, 0)
+	if cap(g.checks)+cap(g.deviceChecks) != 4 || cap(g.deviceChecks) != 1 {
+		t.Fatalf("checks=%d deviceChecks=%d, want 3+1", cap(g.checks), cap(g.deviceChecks))
 	}
 }
 

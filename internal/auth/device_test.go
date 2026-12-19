@@ -37,7 +37,7 @@ func TestDeviceCookieRoundTripAndTamper(t *testing.T) {
 	}
 
 	c := d.Cookie(tok)
-	if c.Name != DeviceCookieName || c.Path != "/admin" || !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteStrictMode || c.MaxAge <= 0 {
+	if c.Name != CookieName(tok.UserID) || c.Path != "/admin" || !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteStrictMode || c.MaxAge <= 0 {
 		t.Fatalf("cookie attributes = %+v", c)
 	}
 }

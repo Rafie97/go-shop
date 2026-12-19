@@ -30,6 +30,9 @@ type SessionData struct {
 	Name      string
 	Role      string
 	ExpiresAt time.Time
+	// DeviceEpoch is users.device_epoch as read by Login (zero elsewhere);
+	// the staff device cookie is signed with it.
+	DeviceEpoch int
 }
 
 func (sm *SessionManager) Create(ctx context.Context, userID uuid.UUID) (*SessionData, error) {

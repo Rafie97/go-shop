@@ -24,11 +24,13 @@ function makeEnv() {
     return { getTracks: () => [track] };
   }
 
+  let loadScript = null;
   const document = {
     getElementById: (id) => elements[id] || null,
     querySelector: () => null,
     addEventListener: (type, fn) => { (listeners[type] = listeners[type] || []).push(fn); },
-    head: { appendChild() {} },
+    createElement: () => ({}),
+    head: { appendChild(script) { loadScript = script; } },
     body: { addEventListener() {} },
   };
   const window = {
@@ -54,6 +56,11 @@ function makeEnv() {
     api: ctx.__scanner,
     elements, pending, tracks, makeVideo,
     grant: () => pending.shift()(),
+    disableNative: () => { delete window.BarcodeDetector; delete ctx.BarcodeDetector; },
+    finishLoad: () => {
+      ctx.ZXingBrowser = { BrowserMultiFormatReader: function () { this.decodeFromVideoElement = () => ({ stop() {} }); } };
+      loadScript.onload();
+    },
   };
 }
 
@@ -114,4 +121,22 @@ test('stopScanner stops an attached stream', async () => {
   env.api.stopScanner();
   assert.strictEqual(env.tracks[0].stopped, true);
   assert.strictEqual(video.srcObject, null);
+});
+
+test('a stale ZXing load releases the stream even without stopScanner', async () => {
+  const env = makeEnv();
+  // No BarcodeDetector: the ZXing path loads its library first.
+  const video = env.makeVideo();
+  env.elements['scanner-video'] = video;
+  env.disableNative();
+  const run = env.api.initScanner();
+  env.grant();
+  await flush();
+  // The page goes away (history restore) without stopScanner running.
+  video.isConnected = false;
+  delete env.elements['scanner-video'];
+  env.finishLoad();
+  await run;
+  assert.strictEqual(env.tracks[0].stopped, true);
+  assert.strictEqual(env.api.state().videoStream, null);
 });
