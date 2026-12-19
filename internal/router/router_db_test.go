@@ -856,3 +856,102 @@ func TestInventoryUpdateFormSemantics(t *testing.T) {
 		t.Fatalf("invalid forms changed the item: %+v", got)
 	}
 }
+
+func TestAdminRecipeRoutes(t *testing.T) {
+	h, r := newTestRouter(t)
+	ctx := context.Background()
+	cookie := adminSession(t, h)
+	flour, _ := h.Services.Items.Create(ctx, services.CreateItemInput{Name: "Flour 50%", Price: 2})
+	eggs, _ := h.Services.Items.Create(ctx, services.CreateItemInput{Name: "Eggs", Price: 3})
+
+	get := func(path string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("HX-Request", "true")
+		req.AddCookie(cookie)
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		return rec
+	}
+
+	if rec := get("/admin/recipes/new"); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "New Recipe") {
+		t.Fatalf("new form status=%d", rec.Code)
+	}
+
+	// Search: name param q, wildcards literal, already-added items marked.
+	rec := get("/admin/recipes/search-items?q=" + url.QueryEscape("50%") + "&ingredients[]=" + flour.ID.String())
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Flour 50%") || !strings.Contains(rec.Body.String(), "Added") {
+		t.Fatalf("search status=%d body=%q", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "Eggs") {
+		t.Fatal("search for 50% matched Eggs")
+	}
+
+	// Create.
+	rec = sendForm(r, http.MethodPost, "/admin/recipes", url.Values{
+		"name": {"Pancakes"}, "feeds": {"2"}, "image_link": {""},
+		"ingredients[]": {flour.ID.String(), eggs.ID.String(), eggs.ID.String()},
+	}, cookie)
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK || !strings.Contains(body, "Pancakes") || !strings.Contains(body, `hx-swap-oob="true"`) || !strings.Contains(rec.Header().Get("HX-Trigger"), "Recipe saved") {
+		t.Fatalf("create status=%d trigger=%q body=%q", rec.Code, rec.Header().Get("HX-Trigger"), body)
+	}
+	recipes, _ := h.Services.Recipes.GetAll(ctx)
+	if len(recipes) != 1 || len(recipes[0].Ingredients) != 2 || recipes[0].Recipe.Feeds != 2 {
+		t.Fatalf("created recipes = %+v", recipes)
+	}
+	id := recipes[0].Recipe.ID.String()
+
+	// The recipe itself cannot be an ingredient (not in search, refused on save).
+	if rec := get("/admin/recipes/search-items?q=Pancakes"); strings.Contains(rec.Body.String(), "data-add-ingredient-id") {
+		t.Fatal("search offered a recipe as an ingredient")
+	}
+	rec = sendForm(r, http.MethodPut, "/admin/recipes/"+id, url.Values{
+		"name": {"Pancakes"}, "feeds": {"2"}, "ingredients[]": {recipes[0].Recipe.ItemID.String()},
+	}, cookie)
+	if rec.Header().Get("HX-Reswap") != "none" {
+		t.Fatalf("recipe as ingredient accepted: status=%d", rec.Code)
+	}
+
+	// Edit form and update.
+	if rec := get("/admin/recipes/" + id); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Edit Recipe") || !strings.Contains(rec.Body.String(), "Eggs") {
+		t.Fatalf("edit form status=%d", rec.Code)
+	}
+	rec = sendForm(r, http.MethodPut, "/admin/recipes/"+id, url.Values{
+		"name": {"Big pancakes"}, "feeds": {"6"}, "image_link": {"https://example.org/p.jpg"}, "ingredients[]": {eggs.ID.String()},
+	}, cookie)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Big pancakes") {
+		t.Fatalf("update status=%d body=%q", rec.Code, rec.Body.String())
+	}
+	got, _ := h.Services.Recipes.GetByID(ctx, recipes[0].Recipe.ID)
+	if got.Recipe.Feeds != 6 || len(got.Ingredients) != 1 || got.Recipe.Item.Name != "Big pancakes" {
+		t.Fatalf("updated recipe = %+v", got)
+	}
+
+	// Validation errors keep the form (toast, no swap).
+	for _, form := range []url.Values{
+		{"name": {""}, "feeds": {"2"}},
+		{"name": {"X"}, "feeds": {"0"}},
+		{"name": {"X"}, "feeds": {"2"}, "image_link": {"javascript:alert(1)"}},
+		{"name": {"X"}, "feeds": {"2"}, "ingredients[]": {"not-a-uuid"}},
+	} {
+		if rec := sendForm(r, http.MethodPost, "/admin/recipes", form, cookie); rec.Header().Get("HX-Reswap") != "none" {
+			t.Fatalf("invalid recipe form %v accepted (status %d)", form, rec.Code)
+		}
+	}
+
+	// Unknown recipe.
+	if rec := get("/admin/recipes/" + uuid.New().String()); rec.Code != http.StatusNotFound {
+		t.Fatalf("unknown recipe edit status=%d", rec.Code)
+	}
+	if rec := sendForm(r, http.MethodPut, "/admin/recipes/"+uuid.New().String(), url.Values{"name": {"X"}, "feeds": {"1"}}, cookie); rec.Code != http.StatusNotFound {
+		t.Fatalf("unknown recipe update status=%d", rec.Code)
+	}
+
+	// The customer item page shows the recipe.
+	req := httptest.NewRequest(http.MethodGet, "/item/"+got.Recipe.ItemID.String(), nil)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Feeds 6") {
+		t.Fatalf("item page status=%d", rec.Code)
+	}
+}

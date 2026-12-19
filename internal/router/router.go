@@ -271,6 +271,11 @@ func New(h *handlers.Handlers, guest *guestid.Signer) http.Handler {
 
 			// Recipes
 			r.Get("/recipes", h.Admin.Recipes)
+			r.Get("/recipes/new", h.Admin.RecipeNewForm)
+			r.Get("/recipes/search-items", h.Admin.RecipeSearchItems)
+			r.Get("/recipes/{id}", h.Admin.RecipeEditForm)
+			r.Post("/recipes", h.Admin.RecipeCreate)
+			r.Put("/recipes/{id}", h.Admin.RecipeUpdate)
 
 			// Preview
 			r.Get("/preview", h.Admin.Preview)

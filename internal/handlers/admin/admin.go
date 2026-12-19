@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -1027,6 +1028,189 @@ func (h *Handler) Preview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	admin.Preview(models.PreviewDevices, h.getAdminUser(r)).Render(r.Context(), w)
+}
+
+// Recipe form limits.
+const (
+	maxRecipeIngredients = 50
+	maxRecipeFeeds       = 100
+	maxRecipeSearch      = 20
+)
+
+func toTemplateRecipe(r services.RecipeWithDetails) admin.RecipeWithIngredients {
+	return admin.RecipeWithIngredients{Recipe: r.Recipe, Ingredients: r.Ingredients, TotalCost: r.TotalCost}
+}
+
+// RecipeNewForm renders an empty recipe editor.
+func (h *Handler) RecipeNewForm(w http.ResponseWriter, r *http.Request) {
+	admin.RecipeForm(nil, nil).Render(r.Context(), w)
+}
+
+// RecipeEditForm renders the editor for one recipe.
+func (h *Handler) RecipeEditForm(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		http.Error(w, "Invalid ID", http.StatusBadRequest)
+		return
+	}
+	recipe, err := h.Services.Recipes.GetByID(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			http.Error(w, "Recipe not found", http.StatusNotFound)
+			return
+		}
+		http.Error(w, "Failed to load recipe", http.StatusInternalServerError)
+		return
+	}
+	tr := toTemplateRecipe(*recipe)
+	admin.RecipeForm(&tr, nil).Render(r.Context(), w)
+}
+
+// RecipeSearchItems lists items (not recipes) matching q, marking the ones
+// already in the form's ingredients[].
+func (h *Handler) RecipeSearchItems(w http.ResponseWriter, r *http.Request) {
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if q == "" || utf8.RuneCountInString(q) > 100 {
+		return
+	}
+	items, err := h.Services.Items.Search(r.Context(), q)
+	if err != nil {
+		http.Error(w, "Search failed", http.StatusInternalServerError)
+		return
+	}
+	added := make(map[string]bool)
+	for _, id := range r.URL.Query()["ingredients[]"] {
+		added[id] = true
+	}
+	shown := 0
+	for _, item := range items {
+		if item.IsRecipe {
+			continue
+		}
+		if shown >= maxRecipeSearch {
+			break
+		}
+		admin.ItemSearchResult(item, added[item.ID.String()]).Render(r.Context(), w)
+		shown++
+	}
+	if shown == 0 {
+		admin.ItemSearchEmpty().Render(r.Context(), w)
+	}
+}
+
+// parseRecipeForm validates the editor form. It returns a message for staff
+// when the form is invalid.
+func parseRecipeForm(r *http.Request) (services.CreateRecipeInput, string) {
+	var in services.CreateRecipeInput
+	in.Name = strings.TrimSpace(r.PostFormValue("name"))
+	if in.Name == "" {
+		return in, "Enter a name for the recipe."
+	}
+	if utf8.RuneCountInString(in.Name) > 255 {
+		return in, "The recipe name can be at most 255 characters."
+	}
+	feeds, err := strconv.Atoi(strings.TrimSpace(r.PostFormValue("feeds")))
+	if err != nil || feeds < 1 || feeds > maxRecipeFeeds {
+		return in, fmt.Sprintf("Serves must be a number from 1 to %d.", maxRecipeFeeds)
+	}
+	in.Feeds = feeds
+	in.ImageLink = strings.TrimSpace(r.PostFormValue("image_link"))
+	if in.ImageLink != "" {
+		u, err := url.Parse(in.ImageLink)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || len(in.ImageLink) > 2048 {
+			return in, "The image URL must start with http:// or https://."
+		}
+	}
+	seen := make(map[uuid.UUID]bool)
+	for _, raw := range r.PostForm["ingredients[]"] {
+		id, err := uuid.Parse(strings.TrimSpace(raw))
+		if err != nil {
+			return in, "One of the ingredients is not valid. Reload the page and try again."
+		}
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		in.Ingredients = append(in.Ingredients, id)
+	}
+	if len(in.Ingredients) > maxRecipeIngredients {
+		return in, fmt.Sprintf("A recipe can have at most %d ingredients.", maxRecipeIngredients)
+	}
+	return in, ""
+}
+
+// renderRecipeSaved answers a successful create/update: the refreshed grid
+// (the form's target), an out-of-band reset of the editor panel and a toast.
+func (h *Handler) renderRecipeSaved(w http.ResponseWriter, r *http.Request) {
+	recipes, err := h.Services.Recipes.GetAll(r.Context())
+	if err != nil {
+		http.Error(w, "Failed to load recipes", http.StatusInternalServerError)
+		return
+	}
+	list := make([]admin.RecipeWithIngredients, 0, len(recipes))
+	for _, rec := range recipes {
+		list = append(list, toTemplateRecipe(rec))
+	}
+	if payload, err := json.Marshal(map[string]any{
+		"showToast": map[string]string{"message": "Recipe saved.", "type": "success"},
+	}); err == nil {
+		w.Header().Set("HX-Trigger", string(payload))
+	}
+	admin.RecipeGrid(list).Render(r.Context(), w)
+	admin.RecipePanel(true).Render(r.Context(), w)
+}
+
+func (h *Handler) recipeWriteFailed(w http.ResponseWriter, err error, action string) {
+	switch {
+	case errors.Is(err, services.ErrInvalidIngredients):
+		toastNoSwap(w, "One of the ingredients no longer exists. Remove it and save again.")
+	case errors.Is(err, pgx.ErrNoRows):
+		http.Error(w, "Recipe not found", http.StatusNotFound)
+	default:
+		log.Printf("admin: %s recipe: %v", action, err)
+		http.Error(w, "Failed to "+action+" recipe", http.StatusInternalServerError)
+	}
+}
+
+// RecipeCreate saves a new recipe (an is_recipe item plus its ingredients).
+func (h *Handler) RecipeCreate(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Invalid form", http.StatusBadRequest)
+		return
+	}
+	in, msg := parseRecipeForm(r)
+	if msg != "" {
+		toastNoSwap(w, msg)
+		return
+	}
+	if _, err := h.Services.Recipes.Create(r.Context(), in); err != nil {
+		h.recipeWriteFailed(w, err, "create")
+		return
+	}
+	h.renderRecipeSaved(w, r)
+}
+
+// RecipeUpdate replaces a recipe's name, image, servings and ingredients.
+func (h *Handler) RecipeUpdate(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		http.Error(w, "Invalid ID", http.StatusBadRequest)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Invalid form", http.StatusBadRequest)
+		return
+	}
+	in, msg := parseRecipeForm(r)
+	if msg != "" {
+		toastNoSwap(w, msg)
+		return
+	}
+	if _, err := h.Services.Recipes.Update(r.Context(), id, in); err != nil {
+		h.recipeWriteFailed(w, err, "update")
+		return
+	}
+	h.renderRecipeSaved(w, r)
 }
 
 func (h *Handler) Recipes(w http.ResponseWriter, r *http.Request) {

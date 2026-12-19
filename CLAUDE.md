@@ -95,7 +95,13 @@ in the same commit. `docs/plans/STATUS.md` is history, not current truth.
   disabled accounts cannot log in, and the last enabled admin cannot be
   demoted, disabled or removed (demoting it re-renders the row and shows the
   real reason as a toast). Managers do not see the Users sidebar link or
-  dashboard card. Passwords are 8+ characters and at most 72 bytes (bcrypt
+  dashboard card. Recipes (`/admin/recipes`): `GET /new`, `GET /{id}`
+  (editor in the side panel), `GET /search-items?q=` (non-recipe items,
+  20 max, marks ingredients already in the form), `POST /` and `PUT /{id}`
+  (name 1–255 chars, serves 1–100, optional http(s) image URL, up to 50
+  distinct ingredients that must be existing non-recipe items); a save
+  re-renders the grid, resets the panel out of band and shows a toast;
+  there is no delete yet. Passwords are 8+ characters and at most 72 bytes (bcrypt
   limit; rejected with a clear message in setup and every account form);
   password inputs carry `autocomplete="new-password"` and the current/login
   password `autocomplete="current-password"`. Pages: dashboard, inventory,
@@ -325,9 +331,6 @@ non-root Docker image with HEALTHCHECK and a Caddy TLS override, README and
 
 Still open:
 
-- [ ] **P2** Admin Recipes UI links to `/admin/recipes/new`,
-      `/admin/recipes/{id}`, `/admin/recipes/search-items`, `POST
-      /admin/recipes`, `PUT /admin/recipes/{id}` — none are routed (404).
 - [ ] **P2** Schema drift: `users.role` CHECK exists only in `db/schema.sql`;
       `cart_items`, `wishlists`, `wishlist_items`, `receipts`, `receipt_items`
       tables are unused since guest mode.

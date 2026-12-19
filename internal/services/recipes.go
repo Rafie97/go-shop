@@ -2,8 +2,10 @@ package services
 
 import (
 	"context"
+	"errors"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/rafa/go-shop/internal/models"
 )
@@ -129,6 +131,29 @@ func (s *RecipesService) getIngredients(ctx context.Context, recipeID uuid.UUID)
 	return ingredients, totalCost, nil
 }
 
+// ErrInvalidIngredients is returned when an ingredient ID is not an existing
+// non-recipe item.
+var ErrInvalidIngredients = errors.New("ingredients must be existing items that are not recipes")
+
+// checkIngredients verifies that every ID is an existing non-recipe item.
+func checkIngredients(ctx context.Context, q interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, ids []uuid.UUID) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	var n int
+	if err := q.QueryRow(ctx, `SELECT COUNT(*) FROM items WHERE id = ANY($1) AND NOT is_recipe`, ids).Scan(&n); err != nil {
+		return err
+	}
+	if n != len(ids) {
+		return ErrInvalidIngredients
+	}
+	return nil
+}
+
+// CreateRecipeInput is validated by the caller (name, feeds, image link);
+// Ingredients must be distinct.
 type CreateRecipeInput struct {
 	Name        string
 	Feeds       int
@@ -142,6 +167,10 @@ func (s *RecipesService) Create(ctx context.Context, input CreateRecipeInput) (*
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+
+	if err := checkIngredients(ctx, tx, input.Ingredients); err != nil {
+		return nil, err
+	}
 
 	// Create item for recipe
 	var itemID uuid.UUID
@@ -190,10 +219,13 @@ func (s *RecipesService) Update(ctx context.Context, id uuid.UUID, input CreateR
 	}
 	defer tx.Rollback(ctx)
 
-	// Get recipe to find item_id
+	// Get recipe to find item_id (pgx.ErrNoRows when the recipe is gone)
 	var itemID uuid.UUID
-	err = tx.QueryRow(ctx, `SELECT item_id FROM recipes WHERE id = $1`, id).Scan(&itemID)
+	err = tx.QueryRow(ctx, `SELECT item_id FROM recipes WHERE id = $1 FOR UPDATE`, id).Scan(&itemID)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkIngredients(ctx, tx, input.Ingredients); err != nil {
 		return nil, err
 	}
 
