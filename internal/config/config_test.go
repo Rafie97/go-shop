@@ -121,3 +121,22 @@ func TestLoadPublicURLAndSecureCookies(t *testing.T) {
 		t.Fatal("Load should reject PUBLIC_URL with a path")
 	}
 }
+
+func TestHTTPSPublicURLRequiresTrustedProxy(t *testing.T) {
+	t.Setenv("PUBLIC_URL", "https://shop.example.org")
+	t.Setenv("TRUSTED_PROXIES", "")
+	if _, err := Load(); err == nil {
+		t.Fatal("https PUBLIC_URL without TRUSTED_PROXIES should be rejected")
+	}
+
+	t.Setenv("TRUSTED_PROXIES", "127.0.0.1/32")
+	if _, err := Load(); err != nil {
+		t.Fatalf("https PUBLIC_URL with a trusted proxy should load: %v", err)
+	}
+
+	t.Setenv("PUBLIC_URL", "http://192.168.1.10:8080")
+	t.Setenv("TRUSTED_PROXIES", "")
+	if _, err := Load(); err != nil {
+		t.Fatalf("plain-http PUBLIC_URL should not require a trusted proxy: %v", err)
+	}
+}

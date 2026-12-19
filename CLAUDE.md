@@ -166,7 +166,10 @@ build time). `vendor/` IS committed (`go mod vendor`).
     development.
   - `TRUSTED_PROXIES` (comma-separated IPs/CIDRs). `X-Forwarded-For` and
     `X-Forwarded-Proto` are honoured only when the immediate peer is in this
-    list; the real client IP comes from the rightmost untrusted hop.
+    list; the real client IP comes from the rightmost untrusted hop. The NixOS
+    modules set `127.0.0.1/32,::1/128` for their local nginx proxy. The server
+    refuses to start when `PUBLIC_URL` is https and no trusted proxy is set
+    (the redirect would loop).
   - `RATE_LIMIT_PUBLIC_GUEST` / `RATE_LIMIT_PUBLIC_IP` (per-minute public POST
     budgets, defaults 240 and 1200) and `RATE_LIMIT_REVIEW_GUEST` /
     `RATE_LIMIT_REVIEW_IP` (defaults 10 and 30). Values must be positive

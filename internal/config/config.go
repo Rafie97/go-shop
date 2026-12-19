@@ -68,6 +68,10 @@ func Load() (*Config, error) {
 	}
 	cfg.TrustedProxies = proxies
 
+	if cfg.PublicURL != nil && strings.EqualFold(cfg.PublicURL.Scheme, "https") && len(cfg.TrustedProxies) == 0 {
+		return nil, fmt.Errorf("PUBLIC_URL is https but TRUSTED_PROXIES is empty: set TRUSTED_PROXIES to the reverse proxy address(es) or every request will redirect in a loop")
+	}
+
 	limits := []struct {
 		key    string
 		target *int

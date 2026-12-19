@@ -241,6 +241,9 @@
                 STATIC_DIR = "${cfg.package}/share/go-shop/static";
                 DATA_DIR = cfg.storage.dataDir;
                 ENV = "production";
+                # The local nginx reverse proxy is the only trusted source of
+                # X-Forwarded-* headers (and of the real client IP).
+                TRUSTED_PROXIES = "127.0.0.1/32,::1/128";
               };
 
               serviceConfig = {

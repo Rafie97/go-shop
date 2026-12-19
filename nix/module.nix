@@ -135,6 +135,7 @@ in
         DATABASE_URL = "postgres://${cfg.database.user}@${cfg.database.host}:${toString cfg.database.port}/${cfg.database.name}?sslmode=disable";
         STATIC_DIR = "${cfg.package}/share/go-shop/static";
         ENV = "production";
+        TRUSTED_PROXIES = "127.0.0.1/32,::1/128";
       };
 
       serviceConfig = {
