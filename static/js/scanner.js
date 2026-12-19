@@ -1,5 +1,7 @@
-// Barcode Scanner using native BarcodeDetector API with ZXing fallback
+// Barcode Scanner using the native BarcodeDetector API, with a vendored ZXing
+// fallback (@zxing/browser 0.2.1, global ZXingBrowser, static/js/zxing-browser.min.js).
 let videoStream = null;
+let zxingControls = null;
 let scannerActive = true;
 let lastScannedCode = null;
 let scanCooldown = false;
@@ -8,30 +10,44 @@ async function initScanner() {
   const video = document.getElementById('scanner-video');
   if (!video) return;
 
+  // getUserMedia only exists in a secure context (HTTPS or localhost).
+  if (!window.isSecureContext) {
+    showInsecureContext();
+    return;
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    showPermissionDenied();
+    return;
+  }
+
+  let stream;
   try {
-    // Request camera access
-    const stream = await navigator.mediaDevices.getUserMedia({
+    stream = await navigator.mediaDevices.getUserMedia({
       video: {
         facingMode: 'environment',
         width: { ideal: 1280 },
         height: { ideal: 720 }
       }
     });
+  } catch (err) {
+    console.error('Camera access denied:', err);
+    showPermissionDenied();
+    return;
+  }
 
-    videoStream = stream;
-    video.srcObject = stream;
+  videoStream = stream;
+  video.srcObject = stream;
 
-    // Check for native BarcodeDetector support
+  try {
     if ('BarcodeDetector' in window) {
       initNativeScanner(video);
     } else {
-      // Load ZXing as fallback
       await loadZXing();
       initZXingScanner(video);
     }
   } catch (err) {
-    console.error('Camera access denied:', err);
-    showPermissionDenied();
+    console.error('Scanner library failed to load:', err);
+    showScannerUnavailable();
   }
 }
 
@@ -63,35 +79,30 @@ function initNativeScanner(video) {
   });
 }
 
-async function loadZXing() {
-  // Dynamically load ZXing library
+function loadZXing() {
+  if (typeof ZXingBrowser !== 'undefined') {
+    return Promise.resolve();
+  }
   return new Promise((resolve, reject) => {
     const script = document.createElement('script');
-    script.src = 'https://unpkg.com/@aspect-ratio/zxing-browser@latest/umd/index.min.js';
+    script.src = '/static/js/zxing-browser.min.js';
     script.onload = resolve;
-    script.onerror = () => {
-      // Try alternative CDN
-      const altScript = document.createElement('script');
-      altScript.src = '/static/js/zxing.min.js';
-      altScript.onload = resolve;
-      altScript.onerror = reject;
-      document.head.appendChild(altScript);
-    };
+    script.onerror = () => reject(new Error('Failed to load the barcode scanner library'));
     document.head.appendChild(script);
   });
 }
 
 function initZXingScanner(video) {
-  if (typeof ZXing === 'undefined') {
+  if (typeof ZXingBrowser === 'undefined') {
     console.error('ZXing library not loaded');
+    showScannerUnavailable();
     return;
   }
 
-  const codeReader = new ZXing.BrowserMultiFormatReader();
-
-  codeReader.decodeFromVideoElement(video, (result, err) => {
-    if (result && !scanCooldown) {
-      handleScan(result.text);
+  const codeReader = new ZXingBrowser.BrowserMultiFormatReader();
+  zxingControls = codeReader.decodeFromVideoElement(video, (result) => {
+    if (result && scannerActive && !scanCooldown) {
+      handleScan(result.getText());
     }
   });
 }
@@ -129,10 +140,29 @@ function toggleScanner() {
 }
 
 function stopScanner() {
+  if (zxingControls) {
+    try {
+      zxingControls.stop();
+    } catch (err) {
+      console.warn('go-shop: stopping scanner controls failed', err);
+    }
+    zxingControls = null;
+  }
   if (videoStream) {
     videoStream.getTracks().forEach(track => track.stop());
     videoStream = null;
   }
+}
+
+function showInsecureContext() {
+  const container = document.getElementById('scan-result');
+  if (!container) return;
+  container.innerHTML = `
+    <div class="scan-error">
+      <h3>Camera needs HTTPS</h3>
+      <p>Barcode scanning needs a secure connection. Open the shop using its HTTPS address (the link shown on the Connect page) and try again.</p>
+    </div>
+  `;
 }
 
 function showPermissionDenied() {
@@ -142,8 +172,23 @@ function showPermissionDenied() {
       <div class="scan-error">
         <h3>Camera Access Required</h3>
         <p>Please enable camera access to scan barcodes.</p>
-        <button class="btn btn-primary" onclick="requestCameraPermission()">
+        <button class="btn btn-primary" data-retry-camera>
           Enable Camera
+        </button>
+      </div>
+    `;
+  }
+}
+
+function showScannerUnavailable() {
+  const container = document.getElementById('scan-result');
+  if (container) {
+    container.innerHTML = `
+      <div class="scan-error">
+        <h3>Scanner unavailable</h3>
+        <p>Could not load the barcode scanner. Reload the page and check the device camera permissions.</p>
+        <button class="btn btn-primary" data-retry-camera>
+          Try again
         </button>
       </div>
     `;
@@ -153,6 +198,13 @@ function showPermissionDenied() {
 function requestCameraPermission() {
   initScanner();
 }
+
+document.addEventListener('click', (event) => {
+  const target = event.target;
+  if (target && typeof target.closest === 'function' && target.closest('[data-retry-camera]')) {
+    requestCameraPermission();
+  }
+});
 
 // Initialize scanner when page loads
 document.addEventListener('DOMContentLoaded', initScanner);

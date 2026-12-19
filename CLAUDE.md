@@ -30,7 +30,11 @@ in the same commit. `docs/plans/STATUS.md` is history, not current truth.
   30/min; every non-GET request body is capped at 1 MiB.
 - Scanner: camera access is only available in a secure context; the app works
   over plain HTTP for development but browsing on the LAN is expected to use
-  the HTTPS `PUBLIC_URL`.
+  the HTTPS `PUBLIC_URL`. `scanner.js` shows an explicit "Camera needs HTTPS"
+  card when `window.isSecureContext` is false, uses the native
+  `BarcodeDetector` where available, and otherwise loads the vendored
+  `@zxing/browser` 0.2.1 UMD build (`static/js/zxing-browser.min.js`, global
+  `ZXingBrowser`). There is no CDN dependency.
 
 ## Current state (2026-12)
 
