@@ -839,10 +839,28 @@ func TestInventoryUpdateFormSemantics(t *testing.T) {
 	if rec.Header().Get("HX-Reswap") != "none" || !strings.Contains(rec.Header().Get("HX-Trigger"), "already uses this barcode") {
 		t.Fatalf("duplicate barcode: status=%d reswap=%q trigger=%q", rec.Code, rec.Header().Get("HX-Reswap"), rec.Header().Get("HX-Trigger"))
 	}
+	if gotB, _ := h.Services.Items.GetByID(ctx, b.ID); gotB.Barcode.Valid || gotB.Name != "Bananas" {
+		t.Fatalf("duplicate barcode changed the item: %+v", gotB)
+	}
+
+	// promo only changes when the form says it carries the checkbox.
+	if _, err := h.Services.Items.Update(ctx, a.ID, services.UpdateItemInput{Promo: boolp(true)}); err != nil {
+		t.Fatal(err)
+	}
+	sendForm(r, http.MethodPut, "/admin/inventory/"+a.ID.String(), url.Values{"name": {"Apples"}}, cookie)
+	if gotA, _ := h.Services.Items.GetByID(ctx, a.ID); !gotA.Promo {
+		t.Fatal("a form without promo_present cleared promo")
+	}
+	sendForm(r, http.MethodPut, "/admin/inventory/"+a.ID.String(), url.Values{"name": {"Apples"}, "promo_present": {"1"}}, cookie)
+	if gotA, _ := h.Services.Items.GetByID(ctx, a.ID); gotA.Promo {
+		t.Fatal("unticked promo with promo_present did not clear promo")
+	}
 
 	// Invalid numbers and an empty name are refused instead of saved as 0/"".
 	for _, form := range []url.Values{
 		{"name": {"Bananas"}, "price": {"abc"}},
+		{"name": {"Bananas"}, "price": {"NaN"}},
+		{"name": {"Bananas"}, "price": {"Inf"}},
 		{"name": {"Bananas"}, "stock": {"-1"}},
 		{"name": {"  "}},
 	} {
@@ -955,3 +973,5 @@ func TestAdminRecipeRoutes(t *testing.T) {
 		t.Fatalf("item page status=%d", rec.Code)
 	}
 }
+
+func boolp(b bool) *bool { return &b }

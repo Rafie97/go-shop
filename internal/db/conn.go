@@ -186,6 +186,11 @@ func runMigrationStatements(pool *pgxpool.Pool) error {
 		`ALTER TABLE users ADD COLUMN IF NOT EXISTS disabled BOOLEAN NOT NULL DEFAULT FALSE`,
 		`ALTER TABLE reviews ADD COLUMN IF NOT EXISTS approved BOOLEAN NOT NULL DEFAULT TRUE`,
 		`ALTER TABLE users ADD COLUMN IF NOT EXISTS device_epoch INTEGER NOT NULL DEFAULT 0`,
+		// Older code stored '' (or padded values) when these fields were
+		// cleared; empty now always means NULL. Idempotent.
+		`UPDATE items SET barcode = NULLIF(btrim(barcode), '') WHERE barcode IS DISTINCT FROM NULLIF(btrim(barcode), '')`,
+		`UPDATE items SET category = NULLIF(btrim(category), '') WHERE category IS DISTINCT FROM NULLIF(btrim(category), '')`,
+		`UPDATE items SET image_link = NULLIF(btrim(image_link), '') WHERE image_link IS DISTINCT FROM NULLIF(btrim(image_link), '')`,
 	}
 
 	for _, stmt := range statements {

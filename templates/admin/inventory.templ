@@ -142,6 +142,7 @@ templ InventoryEditForm(item *models.Item) {
 				@components.InputWithValue("image_link", "Image URL", "url", nullString(item.ImageLink), false)
 				@components.InputPrice("price", "Price", item.Price, true)
 				@components.InputNumber("stock", "Stock", item.Stock, 0, 99999, true)
+				<input type="hidden" name="promo_present" value="1"/>
 				@components.Checkbox("promo", "On Sale", item.Promo)
 			} else {
 				@components.Input("name", "Name", "text", true)

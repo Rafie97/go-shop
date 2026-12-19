@@ -254,7 +254,8 @@ func itemFormError(form map[string][]string) string {
 		}
 	}
 	if v, ok := form["price"]; ok {
-		if p, err := strconv.ParseFloat(strings.TrimSpace(firstValue(v)), 64); err != nil || p < 0 || p > 1e6 {
+		// !(p >= 0 && p <= 1e6) also rejects NaN and Inf.
+		if p, err := strconv.ParseFloat(strings.TrimSpace(firstValue(v)), 64); err != nil || !(p >= 0 && p <= 1e6) {
 			return "Enter a price of 0 or more."
 		}
 	}
@@ -333,8 +334,9 @@ func (h *Handler) InventoryCreate(w http.ResponseWriter, r *http.Request) {
 
 // InventoryUpdate changes the fields the form sends. A text field that is
 // sent empty is cleared (barcode, category and image link become NULL); a
-// field that is not sent at all is left unchanged. The promo checkbox is part
-// of the edit form, so its absence means "not on sale".
+// field that is not sent at all is left unchanged. The promo checkbox only
+// counts when the form also sends promo_present (an unticked box sends
+// nothing).
 func (h *Handler) InventoryUpdate(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
@@ -365,8 +367,12 @@ func (h *Handler) InventoryUpdate(w http.ResponseWriter, r *http.Request) {
 		stock, _ := strconv.Atoi(*v)
 		input.Stock = &stock
 	}
-	promo := r.PostFormValue("promo") == "on"
-	input.Promo = &promo
+	// An unticked checkbox sends nothing, so the edit form marks that it
+	// carries the promo field with promo_present.
+	if _, ok := r.PostForm["promo_present"]; ok {
+		promo := r.PostFormValue("promo") == "on"
+		input.Promo = &promo
+	}
 
 	if _, err = h.Services.Items.Update(r.Context(), id, input); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

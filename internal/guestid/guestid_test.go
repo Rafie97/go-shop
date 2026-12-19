@@ -27,7 +27,12 @@ func TestSignAndVerify(t *testing.T) {
 	}
 
 	// Tampered signature and tampered ID must both fail.
-	if _, ok := s.Verify(signed[:len(signed)-1] + "0"); ok {
+	last := signed[len(signed)-1]
+	flipped := byte('0')
+	if last == '0' {
+		flipped = '1'
+	}
+	if _, ok := s.Verify(signed[:len(signed)-1] + string(flipped)); ok {
 		t.Fatal("tampered signature should not verify")
 	}
 	if _, ok := s.Verify("x" + signed); ok {

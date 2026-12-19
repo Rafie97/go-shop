@@ -34,6 +34,15 @@ function addIngredient(id, name, price) {
   container.appendChild(chip);
 }
 
+// Enter in the ingredient search box searches (htmx "search" trigger)
+// instead of submitting the whole recipe form.
+document.addEventListener('keydown', (event) => {
+  const target = event.target;
+  if (event.key === 'Enter' && target && target.matches && target.matches('[data-recipe-search]')) {
+    event.preventDefault();
+  }
+});
+
 document.addEventListener('click', (event) => {
   const target = event.target;
   if (!target || typeof target.closest !== 'function') return;

@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/rafa/go-shop/internal/models"
 )
@@ -135,6 +136,16 @@ func (s *RecipesService) getIngredients(ctx context.Context, recipeID uuid.UUID)
 // non-recipe item.
 var ErrInvalidIngredients = errors.New("ingredients must be existing items that are not recipes")
 
+// mapRecipeWriteError turns a foreign-key failure on an ingredient (deleted
+// while the recipe was saved) into ErrInvalidIngredients.
+func mapRecipeWriteError(err error) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23503" {
+		return ErrInvalidIngredients
+	}
+	return err
+}
+
 // checkIngredients verifies that every ID is an existing non-recipe item.
 func checkIngredients(ctx context.Context, q interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
@@ -201,12 +212,12 @@ func (s *RecipesService) Create(ctx context.Context, input CreateRecipeInput) (*
 			VALUES ($1, $2)
 		`, recipeID, ingredientID)
 		if err != nil {
-			return nil, err
+			return nil, mapRecipeWriteError(err)
 		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		return nil, err
+		return nil, mapRecipeWriteError(err)
 	}
 
 	return s.GetByID(ctx, recipeID)
@@ -255,12 +266,12 @@ func (s *RecipesService) Update(ctx context.Context, id uuid.UUID, input CreateR
 			VALUES ($1, $2)
 		`, id, ingredientID)
 		if err != nil {
-			return nil, err
+			return nil, mapRecipeWriteError(err)
 		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		return nil, err
+		return nil, mapRecipeWriteError(err)
 	}
 
 	return s.GetByID(ctx, id)
