@@ -1,40 +1,15 @@
 package router
 
 import (
-	"context"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/rafa/go-shop/internal/handlers"
+	"github.com/rafa/go-shop/internal/reqinfo"
 )
-
-// setupCheckMiddleware redirects to /setup if setup is incomplete
-func setupCheckMiddleware(pool interface{ QueryRow(context.Context, string, ...any) interface{ Scan(...any) error } }) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			// Skip setup check for certain paths
-			if strings.HasPrefix(r.URL.Path, "/setup") ||
-				strings.HasPrefix(r.URL.Path, "/static") ||
-				strings.HasPrefix(r.URL.Path, "/api") {
-				next.ServeHTTP(w, r)
-				return
-			}
-
-			// Check if setup is complete
-			var count int
-			err := pool.QueryRow(r.Context(), `SELECT COUNT(*) FROM users WHERE role = 'admin'`).Scan(&count)
-			if err != nil || count == 0 {
-				// Setup incomplete, redirect unless already on setup page
-				http.Redirect(w, r, "/setup", http.StatusSeeOther)
-				return
-			}
-
-			next.ServeHTTP(w, r)
-		})
-	}
-}                             
 
 // noCache makes browsers revalidate HTML and static assets on every load, so a
 // rebuilt container never keeps serving stale JS/CSS from cache.
@@ -48,15 +23,39 @@ func noCache(next http.Handler) http.Handler {
 func New(h *handlers.Handlers) http.Handler {
 	r := chi.NewRouter()
 
+	// redirectToPublicURL sends requests for any other origin to the canonical
+	// PUBLIC_URL when it is configured (HTTPS deployments). Health checks are
+	// exempt so local monitoring keeps working.
+	redirectToPublicURL := func(public *url.URL) func(http.Handler) http.Handler {
+		return func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/health" {
+					next.ServeHTTP(w, r)
+					return
+				}
+				info := reqinfo.Get(r.Context())
+				if strings.EqualFold(info.Scheme, public.Scheme) && strings.EqualFold(info.Host, public.Host) {
+					next.ServeHTTP(w, r)
+					return
+				}
+				http.Redirect(w, r, public.String()+r.URL.RequestURI(), http.StatusPermanentRedirect)
+			})
+		}
+	}
+
 	// Middleware
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.Compress(5))
 	r.Use(noCache)
+	r.Use(reqinfo.Middleware(h.Config.TrustedProxies))
+	if h.Config.PublicURL != nil {
+		r.Use(redirectToPublicURL(h.Config.PublicURL))
+	}
 	r.Use(h.Auth.SessionMiddleware)
 
 	// Static files
-	fileServer := http.FileServer(http.Dir("static"))
+	fileServer := http.FileServer(http.Dir(h.Config.StaticDir))
 	r.Handle("/static/*", http.StripPrefix("/static/", fileServer))
 
 	// Setup routes (only if not configured)

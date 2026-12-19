@@ -116,19 +116,21 @@ build time). `vendor/` IS committed (`go mod vendor`).
 - Env vars read by `internal/config`:
   - `LISTEN_ADDR` (default `:8080`)
   - `DATABASE_URL` (default NixOS Unix-socket `goshop`)
-  - `ENV` (`development` or `production`; default `development`)
-  - `DATA_DIR` (default `/var/lib/go-shop`)
-  - `STATIC_DIR` — declared but NOT used; the router serves `http.Dir("static")`
-    relative to the working directory.
-  - `SESSION_SECRET` — declared but NOT used; sessions are opaque random
-    tokens in Postgres (no signing).
+  - `STATIC_DIR` (default `static`); the router serves files from this directory.
+  - `PUBLIC_URL` (optional canonical origin, e.g. `https://shop.example.org`).
+    When set, requests for any other origin are redirected to it (except
+    `/api/health`), session cookies carry `Secure` when its scheme is `https`,
+    and `/connect` uses it. When unset the app works over plain HTTP for
+    development.
+  - `TRUSTED_PROXIES` (comma-separated IPs/CIDRs). `X-Forwarded-For` and
+    `X-Forwarded-Proto` are honoured only when the immediate peer is in this
+    list; the real client IP comes from the rightmost untrusted hop.
 - **HTTPS and the camera**: barcode scanning needs `getUserMedia`, which
   browsers only expose in a secure context (HTTPS or localhost). Phones on
-  `http://<lan-ip>` can browse, use the cart and admin, but cannot scan. In
-  `ENV=production` the admin cookie is `Secure` and `/connect` builds
-  `https://` URLs, so production implies TLS (nginx + ACME DNS-01 for a real
-  domain). `development` works over plain HTTP but never allows the camera on
-  a LAN IP.
+  `http://<lan-ip>` can browse, use the cart and admin, but cannot scan. A LAN
+  deployment sets `PUBLIC_URL=https://…` and terminates TLS in a reverse proxy
+  (nginx on NixOS, Caddy in the compose TLS override) with ACME DNS-01.
+  Without `PUBLIC_URL` the app runs over plain HTTP for development only.
 - `noCache` middleware sends `Cache-Control: no-cache` for everything; static
   filenames are not hashed, so do not add long-lived immutable caching for
   `/static/`.
@@ -159,10 +161,9 @@ There are no automated tests yet. Manual checks are tracked in
       dead code and `/` never redirects to `/setup`, so a fresh install relies
       on knowing the URL. Wire the guard (skip `/setup`, `/admin/login`,
       `/static`, `/api/health`) or redirect in `Home`.
-- [ ] **P1** LAN HTTP vs production: admin cookie `Secure: !IsDevelopment`
-      and the `https://` scheme in `Pages.Connect` should follow the request
-      (`r.TLS` or `X-Forwarded-Proto`), not `ENV`; otherwise plain-HTTP LAN
-      with `ENV=production` cannot log in to admin.
+- [x] **P1** LAN HTTP vs production: replaced `ENV` with optional `PUBLIC_URL`
+      (HTTPS redirect, `Secure` cookies, `/connect` origin) and
+      `TRUSTED_PROXIES`-gated `X-Forwarded-*` handling in `internal/reqinfo`.
 - [ ] **P1** Camera fallback: `scanner.js` loads ZXing from `unpkg.com` and
       falls back to `/static/js/zxing.min.js`, which does not exist. Vendor it
       locally (Safari/Firefox and offline LANs need it), drop the CDN, and

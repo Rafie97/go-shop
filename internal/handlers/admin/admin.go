@@ -75,7 +75,7 @@ func (h *Handler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 		Path:     "/",
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		Secure:   !h.Config.IsDevelopment,
+		Secure:   h.Config.SecureCookies(),
 		MaxAge:   int(h.Config.SessionExpiry.Seconds()),
 	})
 
@@ -93,6 +93,7 @@ func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 		Path:     "/",
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
+		Secure:   h.Config.SecureCookies(),
 		MaxAge:   -1,
 	})
 

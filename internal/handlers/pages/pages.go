@@ -14,6 +14,7 @@ import (
 	"github.com/rafa/go-shop/internal/auth"
 	"github.com/rafa/go-shop/internal/config"
 	"github.com/rafa/go-shop/internal/models"
+	"github.com/rafa/go-shop/internal/reqinfo"
 	"github.com/rafa/go-shop/internal/services"
 	"github.com/rafa/go-shop/templates/layouts"
 	"github.com/rafa/go-shop/templates/pages"
@@ -228,9 +229,10 @@ func (h *Handler) Account(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) Connect(w http.ResponseWriter, r *http.Request) {
-	appURL := "https://" + r.Host
-	if h.Config.IsDevelopment {
-		appURL = "http://" + r.Host
+	appURL := h.Config.PublicURLString()
+	if appURL == "" {
+		info := reqinfo.Get(r.Context())
+		appURL = info.Scheme + "://" + r.Host
 	}
 
 	qr, err := qrcode.Encode(appURL, qrcode.Medium, 256)
