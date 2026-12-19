@@ -205,6 +205,14 @@ build time). `vendor/` IS committed (`go mod vendor`).
     modules set `127.0.0.1/32,::1/128` for their local nginx proxy. The server
     refuses to start when `PUBLIC_URL` is https and no trusted proxy is set
     (the redirect would loop).
+  - `ADMIN_ALLOWED_NETWORKS` (optional comma-separated IPs/CIDRs). When set,
+    every `/admin` and `/setup` route (including `POST /admin/login` and
+    `POST /setup/admin`) returns 404 to client IPs outside these networks,
+    judged by the trusted-proxy client IP (IPv4-mapped IPv6 is unmapped; an
+    unknown client IP is denied). Empty means no restriction. It only helps
+    when staff devices and shoppers are on different networks (for example
+    shopper Wi-Fi on a guest network/VLAN); on one shared Wi-Fi it adds
+    nothing.
   - `RATE_LIMIT_PUBLIC_GUEST` / `RATE_LIMIT_PUBLIC_IP` (per-minute public POST
     budgets, defaults 240 and 1200) and `RATE_LIMIT_REVIEW_GUEST` /
     `RATE_LIMIT_REVIEW_IP` (defaults 10 and 30). Values must be positive

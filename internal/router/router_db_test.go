@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync"
@@ -23,12 +24,22 @@ import (
 
 func newTestRouter(t *testing.T) (*handlers.Handlers, http.Handler) {
 	t.Helper()
+	return newTestRouterWith(t, nil)
+}
+
+// newTestRouterWith lets a test adjust the config before the router (and its
+// config-dependent middleware) is built.
+func newTestRouterWith(t *testing.T, adjust func(*config.Config)) (*handlers.Handlers, http.Handler) {
+	t.Helper()
 	pool := testdb.New(t)
 	cfg := &config.Config{
 		ListenAddr:    ":0",
 		StaticDir:     "../../static",
 		SessionExpiry: time.Hour,
 		RateLimits:    config.DefaultRateLimits(),
+	}
+	if adjust != nil {
+		adjust(cfg)
 	}
 	svc := services.New(pool)
 	h := handlers.New(svc, cfg, pool)
@@ -580,5 +591,56 @@ func TestDeviceCookieInvalidation(t *testing.T) {
 	}
 	if known("mia") {
 		t.Fatal("device cookie still valid after the account was disabled")
+	}
+}
+
+// ADMIN_ALLOWED_NETWORKS hides /admin and /setup (404) from clients outside
+// it, judged by the trusted-proxy client IP, and leaves shopper pages alone.
+func TestAdminAllowedNetworks(t *testing.T) {
+	h, r := newTestRouterWith(t, func(cfg *config.Config) {
+		cfg.AdminAllowedNetworks = []netip.Prefix{netip.MustParsePrefix("10.0.10.0/24")}
+		cfg.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}
+	})
+	ctx := context.Background()
+	if err := h.Auth.CreateFirstAdmin(ctx, auth.RegisterInput{Username: "boss", Password: "password123", Name: "Boss"}); err != nil {
+		t.Fatal(err)
+	}
+
+	get := func(path, remote, xff string) int {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.RemoteAddr = remote
+		if xff != "" {
+			req.Header.Set("X-Forwarded-For", xff)
+		}
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		return rec.Code
+	}
+
+	for _, path := range []string{"/admin/login", "/admin", "/admin/users", "/setup"} {
+		if code := get(path, "192.168.1.50:1000", ""); code != http.StatusNotFound {
+			t.Fatalf("%s from shopper network = %d, want 404", path, code)
+		}
+		if code := get(path, "10.0.10.20:1000", ""); code == http.StatusNotFound {
+			t.Fatalf("%s from staff network = 404", path)
+		}
+	}
+	// Through the trusted proxy the forwarded client IP decides.
+	if code := get("/admin/login", "127.0.0.1:1000", "192.168.1.50"); code != http.StatusNotFound {
+		t.Fatalf("proxied shopper /admin/login = %d, want 404", code)
+	}
+	if code := get("/admin/login", "127.0.0.1:1000", "10.0.10.20"); code != http.StatusOK {
+		t.Fatalf("proxied staff /admin/login = %d, want 200", code)
+	}
+	// A spoofed header from an untrusted peer is ignored.
+	if code := get("/admin/login", "192.168.1.50:1000", "10.0.10.20"); code != http.StatusNotFound {
+		t.Fatalf("spoofed X-Forwarded-For /admin/login = %d, want 404", code)
+	}
+	// POST /admin/login is hidden too, and shopper pages still work.
+	if rec := postLogin(r, "boss", "password123", "192.168.1.50:1000"); rec.Code != http.StatusNotFound {
+		t.Fatalf("POST /admin/login from shopper network = %d, want 404", rec.Code)
+	}
+	if code := get("/scan", "192.168.1.50:1000", ""); code != http.StatusOK {
+		t.Fatalf("/scan from shopper network = %d, want 200", code)
 	}
 }

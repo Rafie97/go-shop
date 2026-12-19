@@ -61,6 +61,16 @@ func securityHeaders(next http.Handler) http.Handler {
 	})
 }
 
+// isAdminPath reports whether path is under /admin or /setup.
+func isAdminPath(path string) bool {
+	for _, prefix := range []string{"/admin", "/setup"} {
+		if path == prefix || strings.HasPrefix(path, prefix+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 func New(h *handlers.Handlers, guest *guestid.Signer) http.Handler {
 	r := chi.NewRouter()
 
@@ -108,6 +118,20 @@ func New(h *handlers.Handlers, guest *guestid.Signer) http.Handler {
 		})
 	}
 
+	// restrictAdmin hides /admin and /setup from client IPs outside
+	// ADMIN_ALLOWED_NETWORKS (404, as if the routes did not exist). The client
+	// IP is the trusted-proxy-aware one from reqinfo. It only helps when staff
+	// and shoppers are on different networks.
+	restrictAdmin := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if isAdminPath(r.URL.Path) && !h.Config.AdminAllowed(reqinfo.Get(r.Context()).ClientIP) {
+				http.NotFound(w, r)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+
 	const maxRequestBodyBytes = 1 << 20 // 1 MiB
 	limitBody := func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -130,6 +154,7 @@ func New(h *handlers.Handlers, guest *guestid.Signer) http.Handler {
 	if h.Config.PublicURL != nil {
 		r.Use(redirectToPublicURL(h.Config.PublicURL))
 	}
+	r.Use(restrictAdmin)
 	r.Use(limitBody)
 	r.Use(requireSetup)
 	r.Use(h.Auth.SessionMiddleware)
