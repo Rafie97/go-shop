@@ -30,9 +30,13 @@ in the same commit. `docs/plans/STATUS.md` is history, not current truth.
 - LANs are hostile: setup, login, reviews and the other public POST routes are
   guarded (one-time setup code, throttling, per-IP rate limits, body limits),
   and `X-Forwarded-*` headers are trusted only from configured proxy addresses.
-  Limits: login failures delay per username+IP (500ms doubling to 8s, reset on
-  success, entries expire — no lockout); unknown usernames still do a dummy
-  bcrypt compare so they take as long as wrong passwords; public POSTs are
+  Limits: staff login has no per-IP failure lockout — attempts for one
+  username run one at a time, failures for that account add a growing delay
+  (500ms doubling to 8s, reset on success, 15-minute expiry), at most 4
+  password checks run at once, and the waiting queue is capped per username
+  (3) and per IP (5) (a full queue is the only login 429); unknown usernames
+  still do a dummy bcrypt compare so they take as long as wrong passwords;
+  public POSTs are
   capped at 240/min per guest ID plus an overall 1200/min per IP; review
   posts at 10/min per guest ID plus 30/min per IP; requests without a valid
   guest cookie count only against the IP cap; every non-GET request body is

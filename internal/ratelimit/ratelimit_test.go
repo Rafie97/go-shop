@@ -161,36 +161,3 @@ func TestComboHTTPUsesGuestFromContext(t *testing.T) {
 		t.Fatalf("g2 status = %d, want 200", rec.Code)
 	}
 }
-
-func TestBackoffDelaysIncreaseAndReset(t *testing.T) {
-	b := NewBackoff(10*time.Millisecond, 80*time.Millisecond)
-
-	want := []time.Duration{0, 10 * time.Millisecond, 20 * time.Millisecond, 40 * time.Millisecond, 80 * time.Millisecond, 80 * time.Millisecond}
-	for i, w := range want {
-		if got := b.Begin("u:alice", "ip:1.2.3.4"); got != w {
-			t.Fatalf("attempt %d delay = %v, want %v", i+1, got, w)
-		}
-	}
-
-	b.Reset("u:alice", "ip:1.2.3.4")
-	if got := b.Begin("u:alice", "ip:1.2.3.4"); got != 0 {
-		t.Fatalf("after reset delay = %v, want 0", got)
-	}
-}
-
-func TestBackoffUsesLongestDelayAcrossKeys(t *testing.T) {
-	b := NewBackoff(10*time.Millisecond, time.Second)
-	b.Begin("u:bob", "ip:1.1.1.1")
-	b.Begin("u:bob", "ip:1.1.1.1")
-	// bob has two failures (next delay 20ms); the IP key has one (10ms).
-	if got := b.Begin("u:bob", "ip:1.1.1.1"); got != 20*time.Millisecond {
-		t.Fatalf("delay = %v, want 20ms", got)
-	}
-	// A different username from the same IP still gets the IP delay.
-	if got := b.Begin("u:carol", "ip:1.1.1.1"); got != 40*time.Millisecond {
-		t.Fatalf("delay = %v, want 40ms", got)
-	}
-	if got := b.Begin("u:dave", "ip:2.2.2.2"); got != 0 {
-		t.Fatalf("fresh keys delay = %v, want 0", got)
-	}
-}

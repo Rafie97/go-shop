@@ -1,0 +1,223 @@
+package auth
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
+	"time"
+)
+
+func acquireRelease(t *testing.T, g *LoginGuard, username, ip string, success bool) time.Duration {
+	t.Helper()
+	start := time.Now()
+	attempt, err := g.Acquire(context.Background(), username, ip)
+	if err != nil {
+		t.Fatalf("Acquire(%q, %q): %v", username, ip, err)
+	}
+	elapsed := time.Since(start)
+	attempt.Release(success)
+	return elapsed
+}
+
+func TestLoginGuardDelaysPerAccountAndResets(t *testing.T) {
+	g := NewLoginGuard(4, 3, 5, 40*time.Millisecond, 160*time.Millisecond)
+
+	if elapsed := acquireRelease(t, g, "alice", "ip1", false); elapsed > 30*time.Millisecond {
+		t.Fatalf("first alice attempt delayed %v, want ~0", elapsed)
+	}
+	// First failure recorded: next attempt for alice waits 40ms.
+	if elapsed := acquireRelease(t, g, "alice", "ip1", false); elapsed < 30*time.Millisecond {
+		t.Fatalf("second alice attempt delayed %v, want >= 40ms", elapsed)
+	}
+	// Second failure: next waits 80ms.
+	if elapsed := acquireRelease(t, g, "alice", "ip1", true); elapsed < 60*time.Millisecond {
+		t.Fatalf("third alice attempt delayed %v, want >= 80ms", elapsed)
+	}
+	// Success reset alice's failures.
+	if elapsed := acquireRelease(t, g, "alice", "ip1", false); elapsed > 30*time.Millisecond {
+		t.Fatalf("post-success alice attempt delayed %v, want ~0", elapsed)
+	}
+
+	// Another account on the same IP is not slowed by alice's failures.
+	if elapsed := acquireRelease(t, g, "bob", "ip1", false); elapsed > 30*time.Millisecond {
+		t.Fatalf("bob delayed by alice's failures: %v", elapsed)
+	}
+}
+
+func TestLoginGuardSerialisesSameAccount(t *testing.T) {
+	g := NewLoginGuard(4, 3, 5, 30*time.Millisecond, 300*time.Millisecond)
+
+	// Record one failure for alice so each attempt waits.
+	attempt, err := g.Acquire(context.Background(), "alice", "ip1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	attempt.Release(false)
+
+	times := make(chan time.Time, 2)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	begin := time.Now()
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			att, err := g.Acquire(context.Background(), "alice", "ip1")
+			if err != nil {
+				t.Errorf("Acquire: %v", err)
+				return
+			}
+			times <- time.Now()
+			att.Release(false)
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(times)
+
+	var got []time.Time
+	for at := range times {
+		got = append(got, at)
+	}
+	if len(got) != 2 {
+		t.Fatalf("got %d acquisitions, want 2", len(got))
+	}
+	first, second := got[0], got[1]
+	if second.Before(first) {
+		first, second = second, first
+	}
+	if first.Sub(begin) < 25*time.Millisecond {
+		t.Fatalf("first attempt acquired after %v, want >= 30ms delay", first.Sub(begin))
+	}
+	if second.Sub(first) < 25*time.Millisecond {
+		t.Fatalf("parallel second attempt acquired %v after the first — serialisation missing", second.Sub(first))
+	}
+}
+
+func TestLoginGuardCapsQueuePerAccountAndPerIP(t *testing.T) {
+	// Account queue cap: 1 active + 1 waiting.
+	g := NewLoginGuard(4, 1, 5, 0, 0)
+	first, err := g.Acquire(context.Background(), "alice", "ip1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	waiterDone := make(chan struct{})
+	go func() {
+		att, err := g.Acquire(context.Background(), "alice", "ip1")
+		if err == nil {
+			att.Release(false)
+		}
+		close(waiterDone)
+	}()
+	deadline := time.Now().Add(time.Second)
+	for {
+		g.mu.Lock()
+		queued := len(g.accounts["alice"].waiters)
+		g.mu.Unlock()
+		if queued == 1 || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if _, err := g.Acquire(context.Background(), "alice", "ip1"); !errors.Is(err, ErrLoginBusy) {
+		t.Fatalf("third alice attempt err = %v, want ErrLoginBusy", err)
+	}
+	first.Release(false)
+	<-waiterDone
+
+	// IP queue cap: 2 total attempts (active + waiting) per IP.
+	g2 := NewLoginGuard(4, 3, 2, 0, 0)
+	hold, err := g2.Acquire(context.Background(), "a", "ip1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := g2.Acquire(context.Background(), "b", "ip1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g2.Acquire(context.Background(), "c", "ip1"); !errors.Is(err, ErrLoginBusy) {
+		t.Fatalf("third attempt from ip1 err = %v, want ErrLoginBusy", err)
+	}
+	third, err := g2.Acquire(context.Background(), "c", "ip2")
+	if err != nil {
+		t.Fatalf("different IP should not be capped: %v", err)
+	}
+	hold.Release(false)
+	second.Release(false)
+	third.Release(false)
+}
+
+func TestLoginGuardCapsConcurrentPasswordChecks(t *testing.T) {
+	g := NewLoginGuard(1, 5, 10, 0, 0)
+	first, err := g.Acquire(context.Background(), "alice", "ip1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	acquired := make(chan struct{})
+	go func() {
+		att, err := g.Acquire(context.Background(), "bob", "ip2")
+		if err == nil {
+			close(acquired)
+			att.Release(false)
+		}
+	}()
+
+	select {
+	case <-acquired:
+		t.Fatal("second password check ran while the first slot was held")
+	case <-time.After(40 * time.Millisecond):
+	}
+
+	first.Release(false)
+	select {
+	case <-acquired:
+	case <-time.After(time.Second):
+		t.Fatal("second password check did not proceed after the first released")
+	}
+}
+
+func TestLoginGuardEvictsAtCapAndPrunesOnTimer(t *testing.T) {
+	g := NewLoginGuard(4, 3, 5, 0, 0)
+	g.maxAccounts = 2
+	acquireRelease(t, g, "a", "ip1", false)
+	time.Sleep(5 * time.Millisecond)
+	acquireRelease(t, g, "b", "ip2", false)
+	time.Sleep(5 * time.Millisecond)
+	acquireRelease(t, g, "c", "ip3", false)
+
+	g.mu.Lock()
+	if len(g.accounts) > 2 {
+		t.Fatalf("accounts map has %d entries, want <= 2", len(g.accounts))
+	}
+	if _, ok := g.accounts["a"]; ok {
+		t.Fatal("oldest account should have been evicted")
+	}
+	g.mu.Unlock()
+
+	// Expired entries are removed by the janitor timer.
+	g2 := NewLoginGuard(4, 3, 5, 0, 0)
+	g2.entryTTL = 20 * time.Millisecond
+	acquireRelease(t, g2, "expired", "ip1", false)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	g2.StartJanitor(ctx, 10*time.Millisecond)
+
+	deadline := time.Now().Add(time.Second)
+	for {
+		g2.mu.Lock()
+		n := len(g2.accounts)
+		g2.mu.Unlock()
+		if n == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("janitor did not prune expired entries (still %d)", n)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}

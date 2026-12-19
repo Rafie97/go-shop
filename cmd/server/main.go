@@ -52,6 +52,7 @@ func main() {
 	// Prune expired sessions at startup and once a day after that.
 	cleanupCtx, stopCleanup := context.WithCancel(context.Background())
 	defer stopCleanup()
+	h.Auth.LoginGuard.StartJanitor(cleanupCtx, time.Minute)
 	go func() {
 		prune := func() {
 			if err := h.Auth.Sessions.Cleanup(cleanupCtx); err != nil && cleanupCtx.Err() == nil {

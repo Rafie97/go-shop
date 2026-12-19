@@ -5,13 +5,11 @@ import (
 	"net/url"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/rafa/go-shop/internal/guestid"
 	"github.com/rafa/go-shop/internal/handlers"
-	"github.com/rafa/go-shop/internal/ratelimit"
 	"github.com/rafa/go-shop/internal/reqinfo"
 )
 
@@ -110,9 +108,6 @@ func New(h *handlers.Handlers, guest *guestid.Signer) http.Handler {
 		})
 	}
 
-	// Per-IP limit for the login POST until login guarding replaces it.
-	loginPosts := ratelimit.New(30, time.Minute)
-
 	const maxRequestBodyBytes = 1 << 20 // 1 MiB
 	limitBody := func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -184,7 +179,7 @@ func New(h *handlers.Handlers, guest *guestid.Signer) http.Handler {
 	// Admin portal
 	r.Route("/admin", func(r chi.Router) {
 		r.Get("/login", h.Admin.LoginPage)
-		r.With(loginPosts.HTTP).Post("/login", h.Admin.LoginSubmit)
+		r.Post("/login", h.Admin.LoginSubmit)
 		r.Post("/logout", h.Admin.Logout)
 
 		// Protected admin routes

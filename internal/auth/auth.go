@@ -7,7 +7,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/rafa/go-shop/internal/ratelimit"
 )
 
 var (
@@ -18,9 +17,9 @@ var (
 )
 
 type Auth struct {
-	pool     *pgxpool.Pool
-	Sessions *SessionManager
-	Throttle *ratelimit.Backoff
+	pool       *pgxpool.Pool
+	Sessions   *SessionManager
+	LoginGuard *LoginGuard
 	*Middleware
 }
 
@@ -29,7 +28,7 @@ func New(pool *pgxpool.Pool, sessionExpiry time.Duration) *Auth {
 	return &Auth{
 		pool:       pool,
 		Sessions:   sessions,
-		Throttle:   ratelimit.NewBackoff(500*time.Millisecond, 8*time.Second),
+		LoginGuard: NewLoginGuard(4, 3, 5, 500*time.Millisecond, 8*time.Second),
 		Middleware: NewMiddleware(sessions),
 	}
 }

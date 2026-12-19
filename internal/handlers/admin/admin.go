@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -59,20 +58,26 @@ func (h *Handler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 	username := r.FormValue("username")
 	password := r.FormValue("password")
 
-	// Throttle by username and client IP with a short growing delay. Failures
-	// are counted at attempt time and cleared on success, so there is no
-	// permanent lockout and a shopper cannot lock staff out.
-	userKey := "u:" + strings.ToLower(strings.TrimSpace(username))
-	ipKey := "ip:" + reqinfo.Get(r.Context()).ClientIP.String()
-	if delay := h.Auth.Throttle.Begin(userKey, ipKey); delay > 0 {
-		timer := time.NewTimer(delay)
-		select {
-		case <-timer.C:
-		case <-r.Context().Done():
-			timer.Stop()
+	// Attempts for one username run one at a time with a growing failure
+	// delay, and simultaneous password checks are capped. There is no per-IP
+	// failure lockout: a correct staff login is never rejected because of the
+	// IP's earlier attempts. ErrLoginBusy only means this username or IP
+	// already has the maximum attempts queued at once.
+	ip := reqinfo.Get(r.Context()).ClientIP
+	ipKey := ip.String()
+	if !ip.IsValid() {
+		ipKey = "unknown"
+	}
+	attempt, err := h.Auth.LoginGuard.Acquire(r.Context(), username, ipKey)
+	if err != nil {
+		if errors.Is(err, auth.ErrLoginBusy) {
+			http.Error(w, "Too many login attempts at once. Try again shortly.", http.StatusTooManyRequests)
 			return
 		}
+		return
 	}
+	success := false
+	defer func() { attempt.Release(success) }()
 
 	session, err := h.Auth.Login(r.Context(), auth.LoginInput{
 		Username: username,
@@ -82,7 +87,7 @@ func (h *Handler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 		admin.Login("Invalid username or password").Render(r.Context(), w)
 		return
 	}
-	h.Auth.Throttle.Reset(userKey, ipKey)
+	success = true
 
 	if session.Role != "admin" && session.Role != "manager" {
 		h.Auth.Logout(r.Context(), session.Token)

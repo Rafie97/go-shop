@@ -91,6 +91,51 @@ func TestSetupFlowGuardsAdminCreation(t *testing.T) {
 	}
 }
 
+func TestAdminLoginNotBlockedByIPFailures(t *testing.T) {
+	h, r := newTestRouter(t)
+	ctx := context.Background()
+
+	if err := h.Auth.CreateFirstAdmin(ctx, auth.RegisterInput{Username: "boss", Password: "password123", Name: "Boss"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Small deterministic guard so the test is fast.
+	h.Auth.LoginGuard = auth.NewLoginGuard(2, 3, 5, time.Millisecond, 5*time.Millisecond)
+
+	login := func(username, password string) *httptest.ResponseRecorder {
+		form := url.Values{"username": {username}, "password": {password}}
+		req := httptest.NewRequest(http.MethodPost, "/admin/login", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.RemoteAddr = "192.168.1.50:4000"
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// Failed attempts for another account from the same IP get the form back
+	// (no hard per-IP 429).
+	for i := 0; i < 5; i++ {
+		if rec := login("someone-else", "wrong-password"); rec.Code != http.StatusOK {
+			t.Fatalf("wrong login %d status = %d, want 200", i+1, rec.Code)
+		}
+	}
+
+	// The correct staff login from that IP still succeeds.
+	rec := login("boss", "password123")
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/admin" {
+		t.Fatalf("correct login status=%d location=%q", rec.Code, rec.Header().Get("Location"))
+	}
+	found := false
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == "session" && c.Value != "" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("login did not set a session cookie")
+	}
+}
+
 func TestRolePermissionsThroughRouter(t *testing.T) {
 	h, r := newTestRouter(t)
 	ctx := context.Background()
