@@ -638,6 +638,82 @@ func (h *Handler) PasswordChange(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
 }
 
+func (h *Handler) Reviews(w http.ResponseWriter, r *http.Request) {
+	message := ""
+	switch r.URL.Query().Get("msg") {
+	case "approved":
+		message = "Review approved."
+	case "deleted":
+		message = "Review deleted."
+	}
+	h.renderReviewsPage(w, r, message)
+}
+
+func (h *Handler) renderReviewsPage(w http.ResponseWriter, r *http.Request, message string) {
+	moderation, err := h.Services.Reviews.ListAll(r.Context())
+	if err != nil {
+		http.Error(w, "Failed to load reviews", http.StatusInternalServerError)
+		return
+	}
+
+	rows := make([]admin.ReviewRow, 0, len(moderation))
+	for _, m := range moderation {
+		rows = append(rows, admin.ReviewRow{
+			ID:           m.Review.ID,
+			ItemID:       m.Review.ItemID,
+			ItemName:     m.ItemName,
+			ReviewerName: m.Review.ReviewerName,
+			Rating:       m.Review.Rating,
+			Text:         m.Review.ReviewText,
+			Approved:     m.Review.Approved,
+			CreatedAt:    m.Review.CreatedAt,
+		})
+	}
+
+	if r.Header.Get("HX-Request") == "true" {
+		admin.ReviewsContent(rows, message).Render(r.Context(), w)
+		return
+	}
+	admin.Reviews(rows, message, h.getAdminUser(r)).Render(r.Context(), w)
+}
+
+func (h *Handler) ReviewApprove(w http.ResponseWriter, r *http.Request) {
+	h.setReviewAction(w, r, true)
+}
+
+func (h *Handler) ReviewDelete(w http.ResponseWriter, r *http.Request) {
+	h.setReviewAction(w, r, false)
+}
+
+func (h *Handler) setReviewAction(w http.ResponseWriter, r *http.Request, approve bool) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		http.Error(w, "Invalid ID", http.StatusBadRequest)
+		return
+	}
+
+	if approve {
+		err = h.Services.Reviews.Approve(r.Context(), id)
+	} else {
+		err = h.Services.Reviews.Delete(r.Context(), id)
+	}
+	if err != nil {
+		if errors.Is(err, services.ErrReviewNotFound) {
+			http.Error(w, "Review not found", http.StatusNotFound)
+			return
+		}
+		log.Printf("admin: moderating review: %v", err)
+		http.Error(w, "Failed to update review", http.StatusInternalServerError)
+		return
+	}
+
+	if approve {
+		http.Redirect(w, r, "/admin/reviews?msg=approved", http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, "/admin/reviews?msg=deleted", http.StatusSeeOther)
+}
+
 func (h *Handler) Preview(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("HX-Request") == "true" {
 		admin.PreviewContent(models.PreviewDevices).Render(r.Context(), w)

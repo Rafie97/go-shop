@@ -281,7 +281,7 @@ func (h *Handler) ItemReviewSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.toast(w, "Review saved", "success")
+	h.toast(w, "Review submitted for approval", "success")
 	h.renderReviews(w, r, itemID, "")
 }
 

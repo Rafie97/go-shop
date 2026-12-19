@@ -2,11 +2,14 @@ package services
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+var ErrReviewNotFound = errors.New("review not found")
 
 type ReviewsService struct {
 	pool *pgxpool.Pool
@@ -23,8 +26,16 @@ type Review struct {
 	ReviewerName string
 	ReviewText   string
 	Rating       int
+	Approved     bool
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
+}
+
+// ModerationReview is a review joined with its item's name for the admin
+// moderation page.
+type ModerationReview struct {
+	Review   Review
+	ItemName string
 }
 
 type ReviewSummary struct {
@@ -40,9 +51,9 @@ type ReviewSummary struct {
 func (s *ReviewsService) ForItem(ctx context.Context, itemID, mineID uuid.UUID) (*ReviewSummary, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT r.id, r.item_id, r.reviewer_id, COALESCE(r.reviewer_name, ''),
-		       COALESCE(r.review_text, ''), COALESCE(r.rating, 0), r.created_at, r.updated_at
+		       COALESCE(r.review_text, ''), COALESCE(r.rating, 0), r.approved, r.created_at, r.updated_at
 		FROM reviews r
-		WHERE r.item_id = $1
+		WHERE r.item_id = $1 AND r.approved
 		ORDER BY r.created_at DESC
 	`, itemID)
 	if err != nil {
@@ -58,7 +69,7 @@ func (s *ReviewsService) ForItem(ctx context.Context, itemID, mineID uuid.UUID) 
 		var reviewerID uuid.NullUUID
 		err := rows.Scan(
 			&review.ID, &review.ItemID, &reviewerID, &review.ReviewerName,
-			&review.ReviewText, &review.Rating, &review.CreatedAt, &review.UpdatedAt,
+			&review.ReviewText, &review.Rating, &review.Approved, &review.CreatedAt, &review.UpdatedAt,
 		)
 		if err != nil {
 			return nil, err
@@ -86,15 +97,76 @@ func (s *ReviewsService) ForItem(ctx context.Context, itemID, mineID uuid.UUID) 
 
 // Upsert creates or replaces the review authorID left for itemID. authorID is
 // the browser-local guest id, so reviews stay editable from that browser only.
+// New and edited reviews start hidden (approved = FALSE) until staff approve
+// them.
 func (s *ReviewsService) Upsert(ctx context.Context, itemID, authorID uuid.UUID, reviewerName string, rating int, text string) error {
 	_, err := s.pool.Exec(ctx, `
-		INSERT INTO reviews (item_id, reviewer_id, reviewer_name, review_text, rating)
-		VALUES ($1, $2, $3, $4, $5)
+		INSERT INTO reviews (item_id, reviewer_id, reviewer_name, review_text, rating, approved)
+		VALUES ($1, $2, $3, $4, $5, FALSE)
 		ON CONFLICT (item_id, reviewer_id) DO UPDATE SET
 			rating = EXCLUDED.rating,
 			review_text = EXCLUDED.review_text,
 			reviewer_name = EXCLUDED.reviewer_name,
+			approved = FALSE,
 			updated_at = NOW()
 	`, itemID, authorID, reviewerName, text, rating)
 	return err
+}
+
+// ListAll returns every review for moderation, pending ones first.
+func (s *ReviewsService) ListAll(ctx context.Context) ([]ModerationReview, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT r.id, r.item_id, r.reviewer_id, COALESCE(r.reviewer_name, ''),
+		       COALESCE(r.review_text, ''), COALESCE(r.rating, 0), r.approved, r.created_at, r.updated_at,
+		       i.name
+		FROM reviews r
+		JOIN items i ON i.id = r.item_id
+		ORDER BY r.approved ASC, r.created_at DESC
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []ModerationReview
+	for rows.Next() {
+		var m ModerationReview
+		var reviewerID uuid.NullUUID
+		if err := rows.Scan(
+			&m.Review.ID, &m.Review.ItemID, &reviewerID, &m.Review.ReviewerName,
+			&m.Review.ReviewText, &m.Review.Rating, &m.Review.Approved,
+			&m.Review.CreatedAt, &m.Review.UpdatedAt, &m.ItemName,
+		); err != nil {
+			return nil, err
+		}
+		if reviewerID.Valid {
+			m.Review.ReviewerID = reviewerID.UUID
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// Approve publishes a review.
+func (s *ReviewsService) Approve(ctx context.Context, id uuid.UUID) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE reviews SET approved = TRUE, updated_at = NOW() WHERE id = $1`, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrReviewNotFound
+	}
+	return nil
+}
+
+// Delete removes a review permanently.
+func (s *ReviewsService) Delete(ctx context.Context, id uuid.UUID) error {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM reviews WHERE id = $1`, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrReviewNotFound
+	}
+	return nil
 }

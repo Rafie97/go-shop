@@ -1,0 +1,105 @@
+package admin
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/rafa/go-shop/templates/components"
+	"github.com/rafa/go-shop/templates/layouts"
+)
+
+type ReviewRow struct {
+	ID           uuid.UUID
+	ItemID       uuid.UUID
+	ItemName     string
+	ReviewerName string
+	Rating       int
+	Text         string
+	Approved     bool
+	CreatedAt    time.Time
+}
+
+templ Reviews(rows []ReviewRow, message string, user *layouts.AdminUser) {
+	@layouts.Admin("Reviews", "reviews", user) {
+		@ReviewsContent(rows, message)
+	}
+}
+
+templ ReviewsContent(rows []ReviewRow, message string) {
+	<div class="users-page">
+		<div class="users-header">
+			<h2>Review moderation</h2>
+		</div>
+
+		if message != "" {
+			<p class="text-muted">{ message }</p>
+		}
+
+		if len(rows) == 0 {
+			@components.EmptyState("No reviews yet", "💬") {
+				<p>Customer reviews will appear here for approval.</p>
+			}
+		} else {
+			@components.Table() {
+				<thead>
+					<tr>
+						<th>Item</th>
+						<th>Reviewer</th>
+						<th>Rating</th>
+						<th>Review</th>
+						<th>Status</th>
+						<th>Created</th>
+						<th>Actions</th>
+					</tr>
+				</thead>
+				<tbody>
+					for _, row := range rows {
+						@ReviewRowView(row)
+					}
+				</tbody>
+			}
+		}
+	</div>
+}
+
+templ ReviewRowView(row ReviewRow) {
+	<tr id={ "review-" + row.ID.String() }>
+		<td>
+			<a href={ templ.SafeURL("/item/" + row.ItemID.String()) }>{ row.ItemName }</a>
+		</td>
+		<td>{ row.ReviewerName }</td>
+		<td>{ fmtRating(row.Rating) }</td>
+		<td>{ row.Text }</td>
+		<td>
+			if row.Approved {
+				@components.Badge("APPROVED", "promo")
+			} else {
+				@components.Badge("PENDING", "warning")
+			}
+		</td>
+		<td>{ formatDate(row.CreatedAt) }</td>
+		<td class="cell-actions">
+			<div class="user-actions">
+				if !row.Approved {
+					<form action={ templ.SafeURL("/admin/reviews/" + row.ID.String() + "/approve") } method="POST">
+						<button class="btn btn-primary btn-sm" type="submit">Approve</button>
+					</form>
+				}
+				<form action={ templ.SafeURL("/admin/reviews/" + row.ID.String() + "/delete") } method="POST">
+					<button class="btn btn-ghost btn-sm btn-danger" type="submit">Delete</button>
+				</form>
+			</div>
+		</td>
+	</tr>
+}
+
+func fmtRating(rating int) string {
+	if rating <= 0 {
+		return "-"
+	}
+	out := ""
+	for i := 0; i < rating; i++ {
+		out += "★"
+	}
+	return out
+}

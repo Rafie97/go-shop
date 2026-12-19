@@ -117,6 +117,7 @@ func runMigrationStatements(pool *pgxpool.Pool) error {
 			reviewer_name VARCHAR(255),
 			review_text TEXT,
 			rating INTEGER CHECK (rating >= 1 AND rating <= 5),
+			approved BOOLEAN NOT NULL DEFAULT TRUE,
 			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 			updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 		)`,
@@ -182,6 +183,7 @@ func runMigrationStatements(pool *pgxpool.Pool) error {
 		`CREATE INDEX IF NOT EXISTS idx_receipts_user ON receipts(user_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_aisle_products_item ON aisle_products(item_id)`,
 		`ALTER TABLE users ADD COLUMN IF NOT EXISTS disabled BOOLEAN NOT NULL DEFAULT FALSE`,
+		`ALTER TABLE reviews ADD COLUMN IF NOT EXISTS approved BOOLEAN NOT NULL DEFAULT TRUE`,
 	}
 
 	for _, stmt := range statements {

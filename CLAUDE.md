@@ -50,7 +50,11 @@ in the same commit. `docs/plans/STATUS.md` is history, not current truth.
   change, password change or disabling an account ends that user's sessions,
   disabled accounts cannot log in, and the last enabled admin cannot be
   demoted, disabled or removed. Pages: dashboard, inventory, promos, store map
-  editor, recipes, users, device preview.
+  editor, recipes, users, reviews, device preview.
+- **Reviews**: new and edited reviews are stored with `approved = FALSE` and
+  stay hidden from the item page until staff approve them at `/admin/reviews`
+  (which also deletes). Reviews that existed before moderation was added keep
+  `approved = TRUE` via the column default.
 - **First run**: requests are redirected to `/setup`, which creates the first
   admin. `POST /setup/admin` requires the one-time setup code printed in the
   server log at startup, is rejected once an admin exists, and serialises

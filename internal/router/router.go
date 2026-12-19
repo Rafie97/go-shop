@@ -201,6 +201,11 @@ func New(h *handlers.Handlers) http.Handler {
 			// Preview
 			r.Get("/preview", h.Admin.Preview)
 
+			// Review moderation (admins and managers).
+			r.Get("/reviews", h.Admin.Reviews)
+			r.Post("/reviews/{id}/approve", h.Admin.ReviewApprove)
+			r.Post("/reviews/{id}/delete", h.Admin.ReviewDelete)
+
 			// Staff self-service (admins and managers).
 			r.Get("/password", h.Admin.PasswordPage)
 			r.Post("/password", h.Admin.PasswordChange)
