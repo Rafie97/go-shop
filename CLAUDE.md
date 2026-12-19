@@ -129,6 +129,8 @@ build time). `vendor/` IS committed (`go mod vendor`).
     and wire it with `data-*` attributes or delegated listeners (see
     `app.js`, `map-editor.js`, `preview.js`, `recipes.js`, `scanner.js`).
     Build DOM text with `textContent`, never `innerHTML` with user data.
+    Do not use HTMX `hx-on`, `hx-vals`/`hx-vars` or `js:` expressions either:
+    htmx evaluates them with `eval`/`new Function`, which the CSP blocks.
 
 ## Deployment model
 
@@ -191,10 +193,9 @@ There are no automated tests yet. Manual checks are tracked in
 - [x] **P1** LAN HTTP vs production: replaced `ENV` with optional `PUBLIC_URL`
       (HTTPS redirect, `Secure` cookies, `/connect` origin) and
       `TRUSTED_PROXIES`-gated `X-Forwarded-*` handling in `internal/reqinfo`.
-- [ ] **P1** Camera fallback: `scanner.js` loads ZXing from `unpkg.com` and
-      falls back to `/static/js/zxing.min.js`, which does not exist. Vendor it
-      locally (Safari/Firefox and offline LANs need it), drop the CDN, and
-      show a clear message when `!window.isSecureContext`.
+- [x] **P1** Camera fallback: vendored `@zxing/browser` 0.2.1
+      (`static/js/zxing-browser.min.js`, global `ZXingBrowser`), no CDN, and
+      an explicit "Camera needs HTTPS" card when `!window.isSecureContext`.
 - [ ] **P1** `docker-compose.yml` publishes Postgres `5432:5432` with
       `goshop/goshop` on every interface. Bind to `127.0.0.1` or drop the host
       port; the app reaches it over the compose network.
@@ -205,10 +206,11 @@ There are no automated tests yet. Manual checks are tracked in
       DNS-01 or add a plain-HTTP/hostname mode.
 - [ ] **P1** nginx `/static/` in the flake module sends `expires 1y` +
       `immutable`, contradicting the no-cache policy and un-hashed names.
-- [ ] **P1** Dead code to remove or wire up: `Config.SessionSecret` /
-      `SESSION_SECRET`, NixOS `sessionSecretFile` / `autoGenerateSessionSecret`
-      / openssl key generation, `STATIC_DIR`, `sqlc` + `internal/db/queries.sql`
-      (Dockerfile installs and runs sqlc but nothing uses it),
+- [x] **P1** Removed `Config.SessionSecret` / `SESSION_SECRET` / `DATA_DIR` /
+      `ENV`; `STATIC_DIR` is wired into the router. Still to remove in the
+      NixOS module and Dockerfile (Phase 2): NixOS `sessionSecretFile` /
+      `autoGenerateSessionSecret` / openssl key generation, `sqlc` +
+      `internal/db/queries.sql` (Dockerfile installs and runs it for nothing),
       `nix/module.nix` + `nix/package.nix`.
 - [ ] **P1** Pin `templ` in the Dockerfile to the version in `go.mod`
       (`v0.3.977`); `@latest` can emit code incompatible with the vendored
@@ -216,8 +218,7 @@ There are no automated tests yet. Manual checks are tracked in
 - [ ] **P2** Admin Recipes UI links to `/admin/recipes/new`,
       `/admin/recipes/{id}`, `/admin/recipes/search-items`, `POST
       /admin/recipes`, `PUT /admin/recipes/{id}` — none are routed (404).
-- [ ] **P2** `static/js/app.js` registers `/static/js/sw.js`, which does not
-      exist (404 on every load). Remove it or add a real service worker.
+- [x] **P2** Removed the broken `/static/js/sw.js` service-worker registration.
 - [ ] **P2** `ItemsService.Update` writes `barcode = ''` when the field is
       cleared (Create maps empty to NULL); two such items violate the UNIQUE
       constraint. Normalise empty strings to NULL.

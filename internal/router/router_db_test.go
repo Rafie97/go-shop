@@ -1,0 +1,174 @@
+package router_test
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/rafa/go-shop/internal/auth"
+	"github.com/rafa/go-shop/internal/config"
+	"github.com/rafa/go-shop/internal/handlers"
+	"github.com/rafa/go-shop/internal/router"
+	"github.com/rafa/go-shop/internal/services"
+	"github.com/rafa/go-shop/internal/testdb"
+)
+
+func newTestRouter(t *testing.T) (*handlers.Handlers, http.Handler) {
+	t.Helper()
+	pool := testdb.New(t)
+	cfg := &config.Config{
+		ListenAddr:    ":0",
+		StaticDir:     "../../static",
+		SessionExpiry: time.Hour,
+	}
+	svc := services.New(pool)
+	h := handlers.New(svc, cfg, pool)
+	return h, router.New(h)
+}
+
+func postSetup(t *testing.T, r http.Handler, code, username string) *httptest.ResponseRecorder {
+	t.Helper()
+	form := url.Values{
+		"setup_code":       {code},
+		"username":         {username},
+		"name":             {"Boss"},
+		"email":            {""},
+		"password":         {"password123"},
+		"confirm_password": {"password123"},
+	}
+	req := httptest.NewRequest(http.MethodPost, "/setup/admin", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestSetupFlowGuardsAdminCreation(t *testing.T) {
+	h, r := newTestRouter(t)
+	ctx := context.Background()
+
+	// Wrong setup code creates nothing.
+	if rec := postSetup(t, r, "wrong-code", "boss"); rec.Code != http.StatusOK {
+		t.Fatalf("wrong-code status = %d, want 200 form response", rec.Code)
+	}
+	users, err := h.Services.Users.GetAll(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(users) != 0 {
+		t.Fatalf("wrong setup code created %d users", len(users))
+	}
+
+	// Correct setup code creates exactly one admin and redirects to login.
+	rec := postSetup(t, r, h.Services.Setup.Code(), "boss")
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/admin/login" {
+		t.Fatalf("valid setup status=%d location=%q", rec.Code, rec.Header().Get("Location"))
+	}
+	users, _ = h.Services.Users.GetAll(ctx)
+	if len(users) != 1 || users[0].Role != "admin" {
+		t.Fatalf("users after setup = %+v", users)
+	}
+
+	// Once an admin exists, POST /setup/admin is rejected even with the code.
+	rec = postSetup(t, r, h.Services.Setup.Code(), "intruder")
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/" {
+		t.Fatalf("post-setup status=%d location=%q", rec.Code, rec.Header().Get("Location"))
+	}
+	users, _ = h.Services.Users.GetAll(ctx)
+	if len(users) != 1 {
+		t.Fatalf("post-setup request created an extra user: %+v", users)
+	}
+}
+
+func TestRolePermissionsThroughRouter(t *testing.T) {
+	h, r := newTestRouter(t)
+	ctx := context.Background()
+
+	if err := h.Auth.CreateFirstAdmin(ctx, auth.RegisterInput{Username: "admin", Password: "password123", Name: "Admin"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.Services.Users.CreateStaff(ctx, services.CreateStaffInput{
+		Username: "manager",
+		Password: "password123",
+		Name:     "Manager",
+		Role:     "manager",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	users, err := h.Services.Users.GetAll(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var adminID, managerID uuid.UUID
+	for _, u := range users {
+		switch u.Username {
+		case "admin":
+			adminID = u.ID
+		case "manager":
+			managerID = u.ID
+		}
+	}
+
+	adminSession, err := h.Auth.Sessions.Create(ctx, adminID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	managerSession, err := h.Auth.Sessions.Create(ctx, managerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	do := func(method, path, token string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, nil)
+		if token != "" {
+			req.AddCookie(&http.Cookie{Name: "session", Value: token})
+		}
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// Unauthenticated requests go to login.
+	if rec := do(http.MethodGet, "/admin/users", ""); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/admin/login" {
+		t.Fatalf("unauthenticated /admin/users status=%d location=%q", rec.Code, rec.Header().Get("Location"))
+	}
+
+	// Managers cannot view users or change roles.
+	if rec := do(http.MethodGet, "/admin/users", managerSession.Token); rec.Code != http.StatusForbidden {
+		t.Fatalf("manager GET /admin/users = %d, want 403", rec.Code)
+	}
+	if rec := do(http.MethodPatch, "/admin/users/"+adminID.String()+"/role?role=user", managerSession.Token); rec.Code != http.StatusForbidden {
+		t.Fatalf("manager PATCH role = %d, want 403", rec.Code)
+	}
+
+	// Managers keep inventory, recipes, reviews and their own password page.
+	for _, path := range []string{"/admin/inventory", "/admin/recipes", "/admin/reviews", "/admin/password"} {
+		if rec := do(http.MethodGet, path, managerSession.Token); rec.Code != http.StatusOK {
+			t.Fatalf("manager GET %s = %d, want 200", path, rec.Code)
+		}
+	}
+
+	// Admins can view users.
+	if rec := do(http.MethodGet, "/admin/users", adminSession.Token); rec.Code != http.StatusOK {
+		t.Fatalf("admin GET /admin/users = %d, want 200", rec.Code)
+	}
+
+	// The last admin cannot be demoted.
+	if rec := do(http.MethodPatch, "/admin/users/"+adminID.String()+"/role?role=user", adminSession.Token); rec.Code != http.StatusConflict {
+		t.Fatalf("demoting last admin = %d, want 409", rec.Code)
+	}
+
+	// Promoting the manager works and ends that manager's sessions.
+	if rec := do(http.MethodPatch, "/admin/users/"+managerID.String()+"/role?role=admin", adminSession.Token); rec.Code != http.StatusOK {
+		t.Fatalf("admin promoting manager = %d, want 200", rec.Code)
+	}
+	if rec := do(http.MethodGet, "/admin/inventory", managerSession.Token); rec.Code != http.StatusSeeOther {
+		t.Fatalf("old manager session after promotion = %d, want redirect to login", rec.Code)
+	}
+}

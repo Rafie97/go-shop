@@ -186,19 +186,6 @@ document.body.addEventListener('htmx:validation:validate', (event) => {
   }
 });
 
-// Service Worker registration for PWA
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/static/js/sw.js')
-      .then((registration) => {
-        console.log('SW registered:', registration.scope);
-      })
-      .catch((error) => {
-        console.log('SW registration failed:', error);
-      });
-  });
-}
-
 // Handle offline state
 window.addEventListener('online', () => {
   showToast('Back online', 'success');
