@@ -49,7 +49,10 @@ in the same commit. `docs/plans/STATUS.md` is history, not current truth.
   card when `window.isSecureContext` is false, uses the native
   `BarcodeDetector` where available, and otherwise loads the vendored
   `@zxing/browser` 0.2.1 UMD build (`static/js/zxing-browser.min.js`, global
-  `ZXingBrowser`). There is no CDN dependency.
+  `ZXingBrowser`). There is no CDN dependency. `scanner.js` is loaded by the
+  customer base layout (not the scan page) so HTMX navigation from another tab
+  to Scan starts the camera; leaving the page stops the stream, the ZXing
+  controls and the BarcodeDetector animation-frame loop (generation guard).
 
 ## Current state (2026-12)
 

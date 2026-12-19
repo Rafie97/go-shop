@@ -5,10 +5,22 @@ let zxingControls = null;
 let scannerActive = true;
 let lastScannedCode = null;
 let scanCooldown = false;
+let scanGeneration = 0;
+let nativeScanning = false;
 
 async function initScanner() {
   const video = document.getElementById('scanner-video');
   if (!video) return;
+
+  // Starting a new scan page: tear down a stream/loop left from a previous visit.
+  if (videoStream || zxingControls || nativeScanning) {
+    stopScanner();
+  }
+  scannerActive = true;
+  const toggleButton = document.getElementById('scanner-toggle');
+  if (toggleButton) {
+    toggleButton.textContent = 'Pause';
+  }
 
   // getUserMedia only exists in a secure context (HTTPS or localhost).
   if (!window.isSecureContext) {
@@ -52,11 +64,17 @@ async function initScanner() {
 }
 
 function initNativeScanner(video) {
+  const generation = scanGeneration;
+  nativeScanning = true;
   const barcodeDetector = new BarcodeDetector({
     formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'qr_code']
   });
 
   async function scan() {
+    // stopScanner() bumped the generation: this loop belongs to a page we left.
+    if (generation !== scanGeneration) {
+      return;
+    }
     if (!scannerActive || scanCooldown) {
       requestAnimationFrame(scan);
       return;
@@ -64,6 +82,9 @@ function initNativeScanner(video) {
 
     try {
       const barcodes = await barcodeDetector.detect(video);
+      if (generation !== scanGeneration) {
+        return;
+      }
       if (barcodes.length > 0) {
         handleScan(barcodes[0].rawValue);
       }
@@ -71,11 +92,16 @@ function initNativeScanner(video) {
       console.error('Scan error:', err);
     }
 
+    if (generation !== scanGeneration) {
+      return;
+    }
     requestAnimationFrame(scan);
   }
 
   video.addEventListener('loadedmetadata', () => {
-    scan();
+    if (generation === scanGeneration) {
+      scan();
+    }
   });
 }
 
@@ -140,6 +166,10 @@ function toggleScanner() {
 }
 
 function stopScanner() {
+  // Invalidates any requestAnimationFrame loop from the previous scan page.
+  scanGeneration++;
+  nativeScanning = false;
+
   if (zxingControls) {
     try {
       zxingControls.stop();
@@ -151,6 +181,10 @@ function stopScanner() {
   if (videoStream) {
     videoStream.getTracks().forEach(track => track.stop());
     videoStream = null;
+  }
+  const video = document.getElementById('scanner-video');
+  if (video && video.srcObject) {
+    video.srcObject = null;
   }
 }
 
