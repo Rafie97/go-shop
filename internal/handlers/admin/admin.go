@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -57,6 +58,12 @@ func (h *Handler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 
 	username := r.FormValue("username")
 	password := r.FormValue("password")
+
+	// Reject absurd usernames before they reach the throttle maps or bcrypt.
+	if utf8.RuneCountInString(username) > 100 {
+		admin.Login("Invalid username or password").Render(r.Context(), w)
+		return
+	}
 
 	// Attempts for one username run one at a time with a growing failure
 	// delay, and simultaneous password checks are capped. There is no per-IP

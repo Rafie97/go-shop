@@ -136,6 +136,41 @@ func TestAdminLoginNotBlockedByIPFailures(t *testing.T) {
 	}
 }
 
+func TestLoginRejectsOverlongUsernameBeforeThrottle(t *testing.T) {
+	h, r := newTestRouter(t)
+	ctx := context.Background()
+
+	if err := h.Auth.CreateFirstAdmin(ctx, auth.RegisterInput{Username: "boss", Password: "password123", Name: "Boss"}); err != nil {
+		t.Fatal(err)
+	}
+
+	longName := strings.Repeat("x", 101)
+	// Put a large failure delay on that account; a rejected username must not
+	// pay it.
+	h.Auth.LoginGuard = auth.NewLoginGuard(2, 3, 5, 5*time.Second, 5*time.Second)
+	attempt, err := h.Auth.LoginGuard.Acquire(ctx, longName, "192.168.1.60")
+	if err != nil {
+		t.Fatal(err)
+	}
+	attempt.Release(false)
+
+	form := url.Values{"username": {longName}, "password": {"whatever123"}}
+	req := httptest.NewRequest(http.MethodPost, "/admin/login", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.RemoteAddr = "192.168.1.60:4000"
+	rec := httptest.NewRecorder()
+	start := time.Now()
+	r.ServeHTTP(rec, req)
+	elapsed := time.Since(start)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 form response", rec.Code)
+	}
+	if elapsed > time.Second {
+		t.Fatalf("overlong username went through the throttle (took %v)", elapsed)
+	}
+}
+
 func TestRolePermissionsThroughRouter(t *testing.T) {
 	h, r := newTestRouter(t)
 	ctx := context.Background()

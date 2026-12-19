@@ -34,8 +34,10 @@ in the same commit. `docs/plans/STATUS.md` is history, not current truth.
   username run one at a time, failures for that account add a growing delay
   (500ms doubling to 8s, reset on success, 15-minute expiry), at most 4
   password checks run at once, and the waiting queue is capped per username
-  (3) and per IP (5) (a full queue is the only login 429); unknown usernames
-  still do a dummy bcrypt compare so they take as long as wrong passwords;
+  (3) and per IP (5) (a full queue is the only login 429); usernames over 100
+  characters are rejected before the throttle; unknown usernames still do a
+  dummy bcrypt compare so they take as long as wrong passwords; every limiter
+  map is hard-capped and expired entries are removed by janitor timers;
   public POSTs are
   capped at 240/min per guest ID plus an overall 1200/min per IP; review
   posts at 10/min per guest ID plus 30/min per IP; requests without a valid

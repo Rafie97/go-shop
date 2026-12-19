@@ -4,6 +4,7 @@
 package ratelimit
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"sync"
@@ -12,13 +13,14 @@ import (
 	"github.com/rafa/go-shop/internal/reqinfo"
 )
 
-// Limiter is a per-key fixed-window request limiter.
+// Limiter is a per-key fixed-window request limiter with a hard entry cap.
 type Limiter struct {
-	mu      sync.Mutex
-	limit   int
-	window  time.Duration
-	buckets map[string]*bucket
-	now     func() time.Time
+	mu         sync.Mutex
+	limit      int
+	window     time.Duration
+	buckets    map[string]*bucket
+	maxEntries int
+	now        func() time.Time
 }
 
 type bucket struct {
@@ -28,10 +30,11 @@ type bucket struct {
 
 func New(limit int, window time.Duration) *Limiter {
 	return &Limiter{
-		limit:   limit,
-		window:  window,
-		buckets: make(map[string]*bucket),
-		now:     time.Now,
+		limit:      limit,
+		window:     window,
+		buckets:    make(map[string]*bucket),
+		maxEntries: 10000,
+		now:        time.Now,
 	}
 }
 
@@ -42,10 +45,11 @@ func (l *Limiter) Allow(key string) (bool, time.Duration) {
 	defer l.mu.Unlock()
 
 	now := l.now()
-	if len(l.buckets) > 10000 {
-		for k, b := range l.buckets {
-			if now.After(b.reset) {
-				delete(l.buckets, k)
+	if _, exists := l.buckets[key]; !exists && len(l.buckets) >= l.maxEntries {
+		l.pruneLocked(now)
+		for len(l.buckets) >= l.maxEntries {
+			if !l.evictOldestLocked() {
+				break
 			}
 		}
 	}
@@ -60,6 +64,48 @@ func (l *Limiter) Allow(key string) (bool, time.Duration) {
 	}
 	b.count++
 	return true, 0
+}
+
+func (l *Limiter) pruneLocked(now time.Time) {
+	for key, b := range l.buckets {
+		if now.After(b.reset) {
+			delete(l.buckets, key)
+		}
+	}
+}
+
+func (l *Limiter) evictOldestLocked() bool {
+	var oldestKey string
+	var oldest time.Time
+	for key, b := range l.buckets {
+		if oldestKey == "" || b.reset.Before(oldest) {
+			oldestKey = key
+			oldest = b.reset
+		}
+	}
+	if oldestKey == "" {
+		return false
+	}
+	delete(l.buckets, oldestKey)
+	return true
+}
+
+// StartJanitor removes expired buckets on a timer until ctx is done.
+func (l *Limiter) StartJanitor(ctx context.Context, interval time.Duration) {
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				l.mu.Lock()
+				l.pruneLocked(l.now())
+				l.mu.Unlock()
+			}
+		}
+	}()
 }
 
 // HTTP limits requests per client IP (from reqinfo, so proxy headers are only
@@ -109,6 +155,12 @@ func (c *Combo) Allow(guestID, ipKey string) (bool, time.Duration) {
 
 // HTTP limits requests using the client IP and signed guest cookie from the
 // request context.
+// StartJanitor prunes expired buckets in both underlying limiters.
+func (c *Combo) StartJanitor(ctx context.Context, interval time.Duration) {
+	c.guest.StartJanitor(ctx, interval)
+	c.ip.StartJanitor(ctx, interval)
+}
+
 func (c *Combo) HTTP(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		info := reqinfo.Get(r.Context())

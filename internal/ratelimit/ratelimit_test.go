@@ -1,6 +1,7 @@
 package ratelimit
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -74,6 +75,69 @@ func TestLimiterHTTPReturns429WithRetryAfter(t *testing.T) {
 	}
 	if rec := makeReq("203.0.113.11"); rec.Code != http.StatusOK {
 		t.Fatalf("different client status = %d, want 200", rec.Code)
+	}
+}
+
+func TestLimiterHardCapsEntries(t *testing.T) {
+	limiter := New(5, time.Minute)
+	limiter.maxEntries = 3
+	for i := 0; i < 20; i++ {
+		limiter.Allow(string(rune('a' + i)))
+	}
+	limiter.mu.Lock()
+	n := len(limiter.buckets)
+	limiter.mu.Unlock()
+	if n > 3 {
+		t.Fatalf("buckets = %d, want <= 3", n)
+	}
+}
+
+func TestLimiterJanitorPrunesExpired(t *testing.T) {
+	limiter := New(5, 20*time.Millisecond)
+	limiter.Allow("k")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	limiter.StartJanitor(ctx, 10*time.Millisecond)
+
+	deadline := time.Now().Add(time.Second)
+	for {
+		limiter.mu.Lock()
+		n := len(limiter.buckets)
+		limiter.mu.Unlock()
+		if n == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("janitor did not prune expired buckets (still %d)", n)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestComboJanitorPrunesBothLimiters(t *testing.T) {
+	combo := NewCombo(5, 5, 20*time.Millisecond)
+	combo.Allow("guest", "ip")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	combo.StartJanitor(ctx, 10*time.Millisecond)
+
+	deadline := time.Now().Add(time.Second)
+	for {
+		combo.guest.mu.Lock()
+		gn := len(combo.guest.buckets)
+		combo.guest.mu.Unlock()
+		combo.ip.mu.Lock()
+		in := len(combo.ip.buckets)
+		combo.ip.mu.Unlock()
+		if gn == 0 && in == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("janitor left buckets behind: guest=%d ip=%d", gn, in)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 
