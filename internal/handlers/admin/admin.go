@@ -2,6 +2,7 @@ package admin
 
 import (
 	"encoding/json"
+	"fmt"
 	"errors"
 	"log"
 	"net/http"
@@ -716,6 +717,10 @@ func (h *Handler) Reviews(w http.ResponseWriter, r *http.Request) {
 		message = "Review approved."
 	case "deleted":
 		message = "Review deleted."
+	case "bulk":
+		deleted, _ := strconv.Atoi(r.URL.Query().Get("deleted"))
+		kept, _ := strconv.Atoi(r.URL.Query().Get("kept"))
+		message = bulkDeleteMessage(deleted, kept)
 	}
 	h.renderReviewsPage(w, r, message)
 }
@@ -766,11 +771,112 @@ func (h *Handler) renderReviewsPage(w http.ResponseWriter, r *http.Request, mess
 		})
 	}
 
-	if r.Header.Get("HX-Request") == "true" {
-		admin.ReviewsContent(rows, message, page, totalPages, total).Render(r.Context(), w)
+	pending, err := h.Services.Reviews.PendingVersions(r.Context())
+	if err != nil {
+		http.Error(w, "Failed to load reviews", http.StatusInternalServerError)
 		return
 	}
-	admin.Reviews(rows, message, page, totalPages, total, h.getAdminUser(r)).Render(r.Context(), w)
+	tokens := make([]string, 0, len(pending))
+	for _, v := range pending {
+		tokens = append(tokens, admin.ReviewToken(v.ID, v.UpdatedAt))
+	}
+
+	data := admin.ReviewsPage{
+		Rows:          rows,
+		Message:       message,
+		Page:          page,
+		TotalPages:    totalPages,
+		Total:         total,
+		PendingTokens: tokens,
+	}
+	if r.Header.Get("HX-Request") == "true" {
+		admin.ReviewsContent(data).Render(r.Context(), w)
+		return
+	}
+	admin.Reviews(data, h.getAdminUser(r)).Render(r.Context(), w)
+}
+
+// parseReviewTokens reads the "<id>|<updated_at>" values bulk forms post.
+// Malformed values are skipped; at most MaxBulkReviewVersions are kept.
+func parseReviewTokens(values []string) []services.ReviewVersion {
+	out := make([]services.ReviewVersion, 0, len(values))
+	seen := make(map[uuid.UUID]bool, len(values))
+	for _, raw := range values {
+		if len(out) >= services.MaxBulkReviewVersions {
+			break
+		}
+		idPart, stampPart, ok := strings.Cut(raw, "|")
+		if !ok {
+			continue
+		}
+		id, err := uuid.Parse(idPart)
+		if err != nil || seen[id] {
+			continue
+		}
+		stamp, err := time.Parse(time.RFC3339Nano, stampPart)
+		if err != nil {
+			continue
+		}
+		seen[id] = true
+		out = append(out, services.ReviewVersion{ID: id, UpdatedAt: stamp})
+	}
+	return out
+}
+
+func bulkDeleteMessage(deleted, kept int) string {
+	msg := fmt.Sprintf("Deleted %d pending review(s).", deleted)
+	if kept > 0 {
+		msg += fmt.Sprintf(" Kept %d that were approved, edited or already removed since the page loaded.", kept)
+	}
+	return msg
+}
+
+func (h *Handler) bulkDelete(w http.ResponseWriter, r *http.Request, versions []services.ReviewVersion) {
+	deleted, err := h.Services.Reviews.DeletePendingVersions(r.Context(), versions)
+	if err != nil {
+		log.Printf("admin: bulk deleting reviews: %v", err)
+		http.Error(w, "Failed to delete reviews", http.StatusInternalServerError)
+		return
+	}
+	http.Redirect(w, r, fmt.Sprintf("/admin/reviews?msg=bulk&deleted=%d&kept=%d", deleted, len(versions)-deleted), http.StatusSeeOther)
+}
+
+// ReviewDeleteSelected deletes the ticked reviews that are still pending and
+// unchanged since the page was loaded.
+func (h *Handler) ReviewDeleteSelected(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Invalid form", http.StatusBadRequest)
+		return
+	}
+	versions := parseReviewTokens(r.PostForm["review"])
+	if len(versions) == 0 {
+		h.renderReviewsPage(w, r, "Select at least one pending review to delete.")
+		return
+	}
+	h.bulkDelete(w, r, versions)
+}
+
+// ReviewDeletePending deletes every pending review the page listed, after a
+// confirmation step. Reviews approved or edited since then are kept.
+func (h *Handler) ReviewDeletePending(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Invalid form", http.StatusBadRequest)
+		return
+	}
+	versions := parseReviewTokens(r.PostForm["review"])
+	if len(versions) == 0 {
+		h.renderReviewsPage(w, r, "There are no pending reviews to delete.")
+		return
+	}
+	if r.PostFormValue("confirm") != "yes" {
+		tokens := make([]string, 0, len(versions))
+		for _, v := range versions {
+			tokens = append(tokens, admin.ReviewToken(v.ID, v.UpdatedAt))
+		}
+		admin.ConfirmDeletePending(tokens, h.getAdminUser(r)).Render(r.Context(), w)
+		return
+	}
+	h.bulkDelete(w, r, versions)
 }
 
 func (h *Handler) ReviewApprove(w http.ResponseWriter, r *http.Request) {

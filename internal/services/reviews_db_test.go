@@ -212,3 +212,74 @@ func TestApproveRequiresCurrentVersion(t *testing.T) {
 		t.Fatalf("unknown review err = %v, want ErrReviewNotFound", err)
 	}
 }
+
+func TestDeletePendingVersionsOnlyDeletesUnchangedPending(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	svc := services.New(pool)
+
+	item, err := svc.Items.Create(ctx, services.CreateItemInput{Name: "Rice", Barcode: "9990010"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	authors := []uuid.UUID{uuid.New(), uuid.New(), uuid.New(), uuid.New()}
+	for i, a := range authors {
+		if err := svc.Reviews.Upsert(ctx, item.ID, a, "Spam", 1, "spam "+string(rune('a'+i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seen, err := svc.Reviews.PendingVersions(ctx)
+	if err != nil || len(seen) != 4 {
+		t.Fatalf("PendingVersions = %v, err = %v", seen, err)
+	}
+	byAuthor := map[uuid.UUID]services.ReviewVersion{}
+	list, _, _ := svc.Reviews.ListPage(ctx, 0, 0)
+	for _, m := range list {
+		for _, v := range seen {
+			if v.ID == m.Review.ID {
+				byAuthor[m.Review.ReviewerID] = v
+			}
+		}
+	}
+
+	// After the page loaded: one is approved, one is edited by its author,
+	// and a new pending review arrives.
+	approved := byAuthor[authors[0]]
+	if err := svc.Reviews.Approve(ctx, approved.ID, approved.UpdatedAt); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(5 * time.Millisecond)
+	if err := svc.Reviews.Upsert(ctx, item.ID, authors[1], "Spam", 2, "edited"); err != nil {
+		t.Fatal(err)
+	}
+	late := uuid.New()
+	if err := svc.Reviews.Upsert(ctx, item.ID, late, "Late", 1, "new after load"); err != nil {
+		t.Fatal(err)
+	}
+
+	deleted, err := svc.Reviews.DeletePendingVersions(ctx, seen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if deleted != 2 {
+		t.Fatalf("deleted = %d, want 2 (only the two untouched pending reviews)", deleted)
+	}
+
+	list, total, err := svc.Reviews.ListPage(ctx, 0, 0)
+	if err != nil || total != 3 {
+		t.Fatalf("remaining total = %d, err = %v", total, err)
+	}
+	remaining := map[uuid.UUID]bool{}
+	for _, m := range list {
+		remaining[m.Review.ReviewerID] = true
+	}
+	for _, keep := range []uuid.UUID{authors[0], authors[1], late} {
+		if !remaining[keep] {
+			t.Fatalf("review by %v was deleted but should be kept", keep)
+		}
+	}
+
+	if n, err := svc.Reviews.DeletePendingVersions(ctx, nil); err != nil || n != 0 {
+		t.Fatalf("empty delete = %d, %v", n, err)
+	}
+}

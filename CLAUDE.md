@@ -105,7 +105,13 @@ in the same commit. `docs/plans/STATUS.md` is history, not current truth.
   from the public list and average. Pending reviews are capped at 100
   (`services.MaxPendingReviews`; editing one's own pending review is still
   allowed), and `/admin/reviews` is paginated 25 per page
-  (`services.ModerationPageSize`).
+  (`services.ModerationPageSize`). Bulk clean-up: pending rows have
+  checkboxes for "Delete selected" (`POST /admin/reviews/delete-selected`),
+  and "Delete all pending" (`POST /admin/reviews/delete-pending`) shows a
+  confirmation page first. Both post `<id>|<updated_at>` tokens taken when
+  the page loaded and only delete reviews that are still pending with that
+  same `updated_at`; anything approved, edited or new since then is kept
+  and counted in the result message.
 - **First run**: requests are redirected to `/setup`, which creates the first
   admin. `POST /setup/admin` requires the one-time setup code printed in the
   server log at startup, is rejected once an admin exists, and serialises

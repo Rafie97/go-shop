@@ -644,3 +644,71 @@ func TestAdminAllowedNetworks(t *testing.T) {
 		t.Fatalf("/scan from shopper network = %d, want 200", code)
 	}
 }
+
+func TestReviewBulkDeleteRoutes(t *testing.T) {
+	h, r := newTestRouter(t)
+	ctx := context.Background()
+	if err := h.Auth.CreateFirstAdmin(ctx, auth.RegisterInput{Username: "boss", Password: "password123", Name: "Boss"}); err != nil {
+		t.Fatal(err)
+	}
+	users, _ := h.Services.Users.GetAll(ctx)
+	sess, err := h.Auth.Sessions.Create(ctx, users[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	item, err := h.Services.Items.Create(ctx, services.CreateItemInput{Name: "Beans", Barcode: "9990020"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		if err := h.Services.Reviews.Upsert(ctx, item.ID, uuid.New(), "Spam", 1, "spam"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	versions, _ := h.Services.Reviews.PendingVersions(ctx)
+	token := func(v services.ReviewVersion) string {
+		return v.ID.String() + "|" + v.UpdatedAt.UTC().Format(time.RFC3339Nano)
+	}
+	post := func(path string, form url.Values) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.AddCookie(&http.Cookie{Name: "session", Value: sess.Token})
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// Delete selected: one ticked review, plus a junk value that is ignored.
+	rec := post("/admin/reviews/delete-selected", url.Values{"review": {token(versions[0]), "not-a-token"}})
+	if rec.Code != http.StatusSeeOther || !strings.Contains(rec.Header().Get("Location"), "deleted=1") {
+		t.Fatalf("delete-selected status=%d location=%q", rec.Code, rec.Header().Get("Location"))
+	}
+
+	// Delete all pending asks for confirmation first and deletes nothing.
+	all := url.Values{"review": {token(versions[1]), token(versions[2])}}
+	rec = post("/admin/reviews/delete-pending", all)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "cannot be undone") {
+		t.Fatalf("delete-pending without confirm status=%d", rec.Code)
+	}
+	if _, total, _ := h.Services.Reviews.ListPage(ctx, 0, 0); total != 2 {
+		t.Fatalf("unconfirmed delete-pending removed reviews: total=%d", total)
+	}
+
+	all.Set("confirm", "yes")
+	rec = post("/admin/reviews/delete-pending", all)
+	if rec.Code != http.StatusSeeOther || !strings.Contains(rec.Header().Get("Location"), "deleted=2") {
+		t.Fatalf("confirmed delete-pending status=%d location=%q", rec.Code, rec.Header().Get("Location"))
+	}
+	if _, total, _ := h.Services.Reviews.ListPage(ctx, 0, 0); total != 0 {
+		t.Fatalf("total after delete-pending = %d", total)
+	}
+
+	// Guests cannot reach the bulk routes.
+	req := httptest.NewRequest(http.MethodPost, "/admin/reviews/delete-pending", strings.NewReader("confirm=yes"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code == http.StatusSeeOther && strings.Contains(rec.Header().Get("Location"), "msg=bulk") {
+		t.Fatal("unauthenticated bulk delete succeeded")
+	}
+}

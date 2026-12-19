@@ -241,6 +241,8 @@ func New(h *handlers.Handlers, guest *guestid.Signer) http.Handler {
 			r.Get("/reviews", h.Admin.Reviews)
 			r.Post("/reviews/{id}/approve", h.Admin.ReviewApprove)
 			r.Post("/reviews/{id}/delete", h.Admin.ReviewDelete)
+			r.Post("/reviews/delete-selected", h.Admin.ReviewDeleteSelected)
+			r.Post("/reviews/delete-pending", h.Admin.ReviewDeletePending)
 
 			// Staff self-service (admins and managers).
 			r.Get("/password", h.Admin.PasswordPage)

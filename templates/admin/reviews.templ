@@ -21,23 +21,35 @@ type ReviewRow struct {
 	UpdatedAt    time.Time
 }
 
-templ Reviews(rows []ReviewRow, message string, page, totalPages, total int, user *layouts.AdminUser) {
+// ReviewsPage is everything the moderation page shows. PendingTokens holds
+// "<id>|<updated_at>" for every pending review, so "Delete all pending" only
+// removes reviews that are still pending and unchanged since the page loaded.
+type ReviewsPage struct {
+	Rows          []ReviewRow
+	Message       string
+	Page          int
+	TotalPages    int
+	Total         int
+	PendingTokens []string
+}
+
+templ Reviews(data ReviewsPage, user *layouts.AdminUser) {
 	@layouts.Admin("Reviews", "reviews", user) {
-		@ReviewsContent(rows, message, page, totalPages, total)
+		@ReviewsContent(data)
 	}
 }
 
-templ ReviewsContent(rows []ReviewRow, message string, page, totalPages, total int) {
+templ ReviewsContent(data ReviewsPage) {
 	<div class="users-page">
 		<div class="users-header">
 			<h2>Review moderation</h2>
 		</div>
 
-		if message != "" {
-			<p class="text-muted">{ message }</p>
+		if data.Message != "" {
+			<p class="text-muted">{ data.Message }</p>
 		}
 
-		if len(rows) == 0 {
+		if len(data.Rows) == 0 {
 			@components.EmptyState("No reviews yet", "💬") {
 				<p>Customer reviews will appear here for approval.</p>
 			}
@@ -45,6 +57,7 @@ templ ReviewsContent(rows []ReviewRow, message string, page, totalPages, total i
 			@components.Table() {
 				<thead>
 					<tr>
+						<th><span class="sr-only">Select</span></th>
 						<th>Item</th>
 						<th>Reviewer</th>
 						<th>Rating</th>
@@ -55,23 +68,38 @@ templ ReviewsContent(rows []ReviewRow, message string, page, totalPages, total i
 					</tr>
 				</thead>
 				<tbody>
-					for _, row := range rows {
+					for _, row := range data.Rows {
 						@ReviewRowView(row)
 					}
 				</tbody>
 			}
+			<div class="role-buttons review-bulk">
+				<form id="review-bulk-delete" action="/admin/reviews/delete-selected" method="POST">
+					<button class="btn btn-ghost btn-sm btn-danger" type="submit">Delete selected</button>
+				</form>
+				if len(data.PendingTokens) > 0 {
+					<form action="/admin/reviews/delete-pending" method="POST">
+						for _, token := range data.PendingTokens {
+							<input type="hidden" name="review" value={ token }/>
+						}
+						<button class="btn btn-ghost btn-sm btn-danger" type="submit">
+							Delete all pending ({ fmt.Sprint(len(data.PendingTokens)) })
+						</button>
+					</form>
+				}
+			</div>
 		}
 
-		if total > 0 {
+		if data.Total > 0 {
 			<div class="role-buttons">
 				<span class="text-muted">
-					Page { fmt.Sprint(page) } of { fmt.Sprint(totalPages) } ({ fmt.Sprint(total) } reviews)
+					Page { fmt.Sprint(data.Page) } of { fmt.Sprint(data.TotalPages) } ({ fmt.Sprint(data.Total) } reviews)
 				</span>
-				if page > 1 {
-					<a class="btn btn-secondary btn-sm" href={ templ.SafeURL(fmt.Sprintf("/admin/reviews?page=%d", page-1)) }>Previous</a>
+				if data.Page > 1 {
+					<a class="btn btn-secondary btn-sm" href={ templ.SafeURL(fmt.Sprintf("/admin/reviews?page=%d", data.Page-1)) }>Previous</a>
 				}
-				if page < totalPages {
-					<a class="btn btn-secondary btn-sm" href={ templ.SafeURL(fmt.Sprintf("/admin/reviews?page=%d", page+1)) }>Next</a>
+				if data.Page < data.TotalPages {
+					<a class="btn btn-secondary btn-sm" href={ templ.SafeURL(fmt.Sprintf("/admin/reviews?page=%d", data.Page+1)) }>Next</a>
 				}
 			</div>
 		}
@@ -80,6 +108,11 @@ templ ReviewsContent(rows []ReviewRow, message string, page, totalPages, total i
 
 templ ReviewRowView(row ReviewRow) {
 	<tr id={ "review-" + row.ID.String() }>
+		<td>
+			if !row.Approved {
+				<input type="checkbox" name="review" form="review-bulk-delete" value={ ReviewToken(row.ID, row.UpdatedAt) } aria-label={ "Select review of " + row.ItemName }/>
+			}
+		</td>
 		<td>
 			<a href={ templ.SafeURL("/item/" + row.ItemID.String()) }>{ row.ItemName }</a>
 		</td>
@@ -108,6 +141,37 @@ templ ReviewRowView(row ReviewRow) {
 			</div>
 		</td>
 	</tr>
+}
+
+// ConfirmDeletePending asks staff to confirm deleting every pending review
+// they saw. Confirming re-posts the same version tokens with confirm=yes.
+templ ConfirmDeletePending(tokens []string, user *layouts.AdminUser) {
+	@layouts.Admin("Reviews", "reviews", user) {
+		<div class="users-page">
+			<div class="users-header">
+				<h2>Delete all pending reviews?</h2>
+			</div>
+			<p>
+				This deletes { fmt.Sprint(len(tokens)) } pending reviews and cannot be undone.
+				Reviews that were approved or edited since you loaded the list are kept.
+			</p>
+			<div class="role-buttons">
+				<form action="/admin/reviews/delete-pending" method="POST">
+					for _, token := range tokens {
+						<input type="hidden" name="review" value={ token }/>
+					}
+					<input type="hidden" name="confirm" value="yes"/>
+					<button class="btn btn-primary btn-sm btn-danger" type="submit">Delete { fmt.Sprint(len(tokens)) } reviews</button>
+				</form>
+				<a class="btn btn-secondary btn-sm" href="/admin/reviews">Cancel</a>
+			</div>
+		</div>
+	}
+}
+
+// ReviewToken is the "<id>|<updated_at>" value bulk forms post.
+func ReviewToken(id uuid.UUID, updatedAt time.Time) string {
+	return id.String() + "|" + formatReviewVersion(updatedAt)
 }
 
 func formatReviewVersion(t time.Time) string {
