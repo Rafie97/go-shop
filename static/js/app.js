@@ -45,6 +45,34 @@ document.addEventListener('click', (event) => {
   }
 });
 
+// Generic delegated actions for controls that must not use inline handlers.
+document.addEventListener('click', (event) => {
+  const target = event.target;
+  if (!target || typeof target.closest !== 'function') return;
+
+  const clear = target.closest('[data-clear-target]');
+  if (clear) {
+    const el = document.getElementById(clear.dataset.clearTarget);
+    if (el) el.innerHTML = '';
+    return;
+  }
+
+  const modalClose = target.closest('[data-close-modal]');
+  if (modalClose) {
+    closeModal(modalClose.dataset.closeModal);
+  }
+});
+
+function closeModal(id) {
+  const modal = document.getElementById(id);
+  if (modal) modal.setAttribute('aria-hidden', 'true');
+}
+
+function openModal(id) {
+  const modal = document.getElementById(id);
+  if (modal) modal.setAttribute('aria-hidden', 'false');
+}
+
 function createToastContainer() {
   const container = document.createElement('div');
   container.id = 'toast-container';

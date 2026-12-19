@@ -11,7 +11,7 @@ templ Scan() {
 					<div class="scanner-frame"></div>
 				</div>
 				<div class="scanner-controls">
-					<button id="scanner-toggle" class="btn btn-ghost" onclick="toggleScanner()">
+					<button id="scanner-toggle" class="btn btn-ghost" data-scanner-toggle>
 						Pause
 					</button>
 				</div>
@@ -34,7 +34,7 @@ templ ScanContent() {
 				<div class="scanner-frame"></div>
 			</div>
 			<div class="scanner-controls">
-				<button id="scanner-toggle" class="btn btn-ghost" onclick="toggleScanner()">
+				<button id="scanner-toggle" class="btn btn-ghost" data-scanner-toggle>
 					Pause
 				</button>
 			</div>
@@ -44,13 +44,6 @@ templ ScanContent() {
 			@ScanHint()
 		</div>
 	</div>
-
-	<script>
-		// Reinitialize scanner when navigating via HTMX
-		if (typeof initScanner === 'function') {
-			initScanner();
-		}
-	</script>
 }
 
 templ ScanHint() {
@@ -74,7 +67,7 @@ templ ScanPermissionDenied() {
 		</svg>
 		<h3>Camera Access Required</h3>
 		<p>Please enable camera access to scan barcodes.</p>
-		<button class="btn btn-primary" onclick="requestCameraPermission()">
+		<button class="btn btn-primary" data-retry-camera>
 			Enable Camera
 		</button>
 	</div>

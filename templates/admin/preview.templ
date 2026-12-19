@@ -20,7 +20,10 @@ templ PreviewContent(devices []models.Device) {
 					<button
 						class={ "device-btn", templ.KV("active", i == 0) }
 						data-device={ d.ID }
-						onclick={ selectDevice(d.ID, d.Width, d.Height, d.HasNotch, d.HasHomeBar) }
+						data-width={ fmt.Sprint(d.Width) }
+						data-height={ fmt.Sprint(d.Height) }
+						data-notch={ fmt.Sprint(d.HasNotch) }
+						data-home-bar={ fmt.Sprint(d.HasHomeBar) }
 					>
 						{ d.Name }
 					</button>
@@ -28,10 +31,10 @@ templ PreviewContent(devices []models.Device) {
 			</div>
 
 			<div class="orientation-controls">
-				<button class="btn btn-ghost active" id="btn-portrait" onclick="setOrientation('portrait')">
+				<button class="btn btn-ghost active" id="btn-portrait">
 					Portrait
 				</button>
-				<button class="btn btn-ghost" id="btn-landscape" onclick="setOrientation('landscape')">
+				<button class="btn btn-ghost" id="btn-landscape">
 					Landscape
 				</button>
 			</div>
@@ -45,7 +48,6 @@ templ PreviewContent(devices []models.Device) {
 						min="30"
 						max="100"
 						value="70"
-						oninput="setZoom(this.value)"
 					/>
 					<span id="zoom-value">70%</span>
 				</label>
@@ -62,35 +64,6 @@ templ PreviewContent(devices []models.Device) {
 	</div>
 
 	<script src="/static/js/preview.js"></script>
-}
-
-script selectDevice(id string, width, height int, hasNotch, hasHomeBar bool) {
-	const frame = document.getElementById('device-frame');
-	const notch = document.getElementById('device-notch');
-	const homeBar = document.getElementById('device-home-bar');
-
-	// Update active button
-	document.querySelectorAll('.device-btn').forEach(btn => {
-		btn.classList.toggle('active', btn.dataset.device === id);
-	});
-
-	// Store dimensions
-	frame.dataset.width = width;
-	frame.dataset.height = height;
-
-	// Apply dimensions (respecting orientation)
-	const isLandscape = frame.classList.contains('landscape');
-	if (isLandscape) {
-		frame.style.width = height + 'px';
-		frame.style.height = width + 'px';
-	} else {
-		frame.style.width = width + 'px';
-		frame.style.height = height + 'px';
-	}
-
-	// Toggle notch/home bar
-	notch.style.display = hasNotch ? 'block' : 'none';
-	homeBar.style.display = hasHomeBar ? 'block' : 'none';
 }
 
 func getInitialStyle(d models.Device) string {

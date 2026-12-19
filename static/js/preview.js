@@ -40,3 +40,52 @@ function reloadPreview() {
     iframe.src = iframe.src;
   }
 }
+
+function selectDevice(id, width, height, hasNotch, hasHomeBar) {
+  const frame = document.getElementById('device-frame');
+  const notch = document.getElementById('device-notch');
+  const homeBar = document.getElementById('device-home-bar');
+
+  // Update active button
+  document.querySelectorAll('.device-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.device === id);
+  });
+
+  // Store dimensions
+  frame.dataset.width = width;
+  frame.dataset.height = height;
+
+  // Apply dimensions (respecting orientation)
+  const isLandscape = frame.classList.contains('landscape');
+  if (isLandscape) {
+    frame.style.width = height + 'px';
+    frame.style.height = width + 'px';
+  } else {
+    frame.style.width = width + 'px';
+    frame.style.height = height + 'px';
+  }
+
+  // Toggle notch/home bar
+  notch.style.display = hasNotch ? 'block' : 'none';
+  homeBar.style.display = hasHomeBar ? 'block' : 'none';
+}
+
+// Wire the controls with listeners instead of inline event handlers.
+document.querySelectorAll('.device-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    selectDevice(
+      btn.dataset.device,
+      Number(btn.dataset.width),
+      Number(btn.dataset.height),
+      btn.dataset.notch === 'true',
+      btn.dataset.homeBar === 'true'
+    );
+  });
+});
+
+const portraitBtn = document.getElementById('btn-portrait');
+if (portraitBtn) portraitBtn.addEventListener('click', () => setOrientation('portrait'));
+const landscapeBtn = document.getElementById('btn-landscape');
+if (landscapeBtn) landscapeBtn.addEventListener('click', () => setOrientation('landscape'));
+const zoomSlider = document.getElementById('zoom-slider');
+if (zoomSlider) zoomSlider.addEventListener('input', () => setZoom(zoomSlider.value));

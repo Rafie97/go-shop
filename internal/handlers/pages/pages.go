@@ -43,7 +43,7 @@ func renderContent(w http.ResponseWriter, r *http.Request, body templ.Component)
 }
 
 func (h *Handler) Home(w http.ResponseWriter, r *http.Request) {
-	pages.Home().Render(r.Context(), w)
+	http.Redirect(w, r, "/scan", http.StatusFound)
 }
 
 func (h *Handler) Scan(w http.ResponseWriter, r *http.Request) {

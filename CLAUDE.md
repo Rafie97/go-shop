@@ -124,6 +124,11 @@ build time). `vendor/` IS committed (`go mod vendor`).
    layout switches use media queries (see scan page and map page).
 10. No new dependencies unless required; run `go mod vendor` after adding one.
 11. Stay in scope; verify before finishing (commands below).
+12. No inline `<script>` blocks, no templ `script` templates and no `on*=`
+    attributes. The CSP is `script-src 'self'`; put behavior in `static/js/*`
+    and wire it with `data-*` attributes or delegated listeners (see
+    `app.js`, `map-editor.js`, `preview.js`, `recipes.js`, `scanner.js`).
+    Build DOM text with `textContent`, never `innerHTML` with user data.
 
 ## Deployment model
 
@@ -154,6 +159,11 @@ build time). `vendor/` IS committed (`go mod vendor`).
 - `noCache` middleware sends `Cache-Control: no-cache` for everything; static
   filenames are not hashed, so do not add long-lived immutable caching for
   `/static/`.
+- Every response carries security headers: CSP (`script-src 'self'`,
+  `style-src 'self' 'unsafe-inline'`, same-origin framing for the preview
+  iframe), `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`,
+  `Referrer-Policy: same-origin`, `Permissions-Policy: camera=(self)`.
+  `/` redirects to `/scan` server-side.
 
 ## Commands
 

@@ -201,8 +201,13 @@ function requestCameraPermission() {
 
 document.addEventListener('click', (event) => {
   const target = event.target;
-  if (target && typeof target.closest === 'function' && target.closest('[data-retry-camera]')) {
+  if (!target || typeof target.closest !== 'function') return;
+  if (target.closest('[data-retry-camera]')) {
     requestCameraPermission();
+    return;
+  }
+  if (target.closest('[data-scanner-toggle]')) {
+    toggleScanner();
   }
 });
 

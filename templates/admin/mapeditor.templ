@@ -19,19 +19,19 @@ templ MapEditorContent(data *models.MapData, items []models.Item, aisleItems map
 	<div class="map-editor-page" data-aisle-products={ aisleItemsJSON(aisleItems) } data-catalog={ catalogJSON(items) }>
 		<div class="map-editor-toolbar">
 			<div class="tool-group">
-				<button class="tool-btn active" data-tool="select" onclick="setTool('select')">
+				<button class="tool-btn active" type="button" data-tool="select">
 					@iconCursor()
 					<span>Select</span>
 				</button>
-				<button class="tool-btn" data-tool="aisle" onclick="setTool('aisle')">
+				<button class="tool-btn" type="button" data-tool="aisle">
 					@iconAisle()
 					<span>Aisle</span>
 				</button>
-				<button class="tool-btn" data-tool="wall" onclick="setTool('wall')">
+				<button class="tool-btn" type="button" data-tool="wall">
 					@iconWall()
 					<span>Wall</span>
 				</button>
-				<button class="tool-btn" data-tool="erase" onclick="setTool('erase')">
+				<button class="tool-btn" type="button" data-tool="erase">
 					@iconEraser()
 					<span>Erase</span>
 				</button>
@@ -46,7 +46,7 @@ templ MapEditorContent(data *models.MapData, items []models.Item, aisleItems map
 					Height:
 					<input type="number" id="map-height" value={ getMapHeight(data) } min="5" max="50"/>
 				</label>
-				<button class="btn btn-secondary" onclick="resizeGrid()">Resize</button>
+				<button class="btn btn-secondary" type="button" data-map-resize>Resize</button>
 			</div>
 
 			<button
@@ -131,7 +131,6 @@ templ MapEditorCell(x, y int, cellType string) {
 		data-x={ fmt.Sprint(x) }
 		data-y={ fmt.Sprint(y) }
 		data-type={ cellType }
-		onclick="handleCellClick(this); handleCellSelect(this)"
 	>
 		if cellType == "aisle" {
 			<span>A</span>

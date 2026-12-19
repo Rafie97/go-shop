@@ -52,6 +52,8 @@ templ RecipesContent(recipes []RecipeWithIngredients, items []models.Item) {
 				</div>
 			</aside>
 		</div>
+
+		<script src="/static/js/recipes.js"></script>
 	</div>
 }
 
@@ -93,7 +95,7 @@ templ RecipeForm(recipe *RecipeWithIngredients, allItems []models.Item) {
 			} else {
 				<h3>Edit Recipe</h3>
 			}
-			<button class="btn btn-ghost" onclick="document.getElementById('recipe-panel').innerHTML = ''">
+			<button class="btn btn-ghost" type="button" data-clear-target="recipe-panel">
 				&times;
 			</button>
 		</div>
@@ -151,7 +153,7 @@ templ IngredientChip(item models.Item) {
 		<input type="hidden" name="ingredients[]" value={ item.ID.String() }/>
 		<span>{ item.Name }</span>
 		<span class="ingredient-price">{ fmt.Sprintf("$%.2f", item.Price) }</span>
-		<button type="button" class="chip-remove" onclick="this.parentElement.remove()">
+		<button type="button" class="chip-remove" data-remove-parent>
 			&times;
 		</button>
 	</div>
@@ -165,7 +167,9 @@ templ ItemSearchResult(item models.Item, alreadyAdded bool) {
 			<button
 				type="button"
 				class="btn btn-ghost btn-sm"
-				onclick={ addIngredient(item.ID.String(), item.Name, item.Price) }
+				data-add-ingredient-id={ item.ID.String() }
+				data-add-ingredient-name={ item.Name }
+				data-add-ingredient-price={ fmt.Sprintf("%.2f", item.Price) }
 			>
 				Add
 			</button>
@@ -173,23 +177,6 @@ templ ItemSearchResult(item models.Item, alreadyAdded bool) {
 			<span class="added-label">Added</span>
 		}
 	</div>
-}
-
-script addIngredient(id, name string, price float64) {
-	const container = document.getElementById('selected-ingredients');
-	const existing = document.getElementById('ingredient-' + id);
-	if (existing) return;
-
-	const chip = document.createElement('div');
-	chip.className = 'ingredient-chip';
-	chip.id = 'ingredient-' + id;
-	chip.innerHTML = `
-		<input type="hidden" name="ingredients[]" value="${id}"/>
-		<span>${name}</span>
-		<span class="ingredient-price">$${price.toFixed(2)}</span>
-		<button type="button" class="chip-remove" onclick="this.parentElement.remove()">×</button>
-	`;
-	container.appendChild(chip);
 }
 
 func nullStringItem(item *models.Item) string {

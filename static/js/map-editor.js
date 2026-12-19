@@ -107,10 +107,6 @@ function resizeGrid() {
       cell.className = 'editor-cell';
       cell.dataset.x = x;
       cell.dataset.y = y;
-      cell.onclick = () => {
-        handleCellClick(cell);
-        handleCellSelect(cell);
-      };
 
       // Restore previous cell state if it exists
       const key = `${x},${y}`;
@@ -411,6 +407,29 @@ document.addEventListener('touchmove', (e) => {
 
 document.addEventListener('touchend', stopDrawing);
 document.addEventListener('touchcancel', stopDrawing);
+
+// Click handling via delegation, so the markup needs no inline event handlers.
+document.addEventListener('click', (e) => {
+  const target = e.target;
+  if (!target || typeof target.closest !== 'function') return;
+
+  const toolBtn = target.closest('.tool-btn');
+  if (toolBtn) {
+    setTool(toolBtn.dataset.tool);
+    return;
+  }
+
+  if (target.closest('[data-map-resize]')) {
+    resizeGrid();
+    return;
+  }
+
+  const cell = cellFromEvent(e);
+  if (cell) {
+    handleCellClick(cell);
+    handleCellSelect(cell);
+  }
+});
 
 // Initialize on page load
 document.addEventListener('DOMContentLoaded', () => {

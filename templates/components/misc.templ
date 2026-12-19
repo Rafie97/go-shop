@@ -9,25 +9,17 @@ templ Toast(message, toastType string) {
 
 templ Modal(id, title string) {
 	<div id={ id } class="modal" aria-hidden="true">
-		<div class="modal-overlay" onclick={ closeModal(id) }></div>
+		<div class="modal-overlay" data-close-modal={ id }></div>
 		<div class="modal-content">
 			<div class="modal-header">
 				<h3 class="modal-title">{ title }</h3>
-				<button class="modal-close" onclick={ closeModal(id) }>&times;</button>
+				<button class="modal-close" type="button" data-close-modal={ id }>&times;</button>
 			</div>
 			<div class="modal-body">
 				{ children... }
 			</div>
 		</div>
 	</div>
-}
-
-script closeModal(id string) {
-	document.getElementById(id).setAttribute('aria-hidden', 'true');
-}
-
-script openModal(id string) {
-	document.getElementById(id).setAttribute('aria-hidden', 'false');
 }
 
 templ Loading() {

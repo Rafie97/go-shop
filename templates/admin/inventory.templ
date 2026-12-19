@@ -121,7 +121,7 @@ templ InventoryEditForm(item *models.Item) {
 			} else {
 				<h3>Edit Item</h3>
 			}
-			<button class="btn btn-ghost" onclick="document.getElementById('edit-panel').innerHTML = ''">
+			<button class="btn btn-ghost" type="button" data-clear-target="edit-panel">
 				&times;
 			</button>
 		</div>

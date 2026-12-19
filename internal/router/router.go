@@ -46,6 +46,22 @@ func noCache(next http.Handler) http.Handler {
 	})
 }
 
+// securityHeaders sets the browser hardening headers on every response. The
+// CSP forbids inline scripts and event handlers (script-src 'self'); behaviour
+// lives in static/js and is hooked up with data-* attributes. Same-origin
+// framing stays allowed for the /admin/preview device iframe.
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:; media-src 'self' blob: mediastream:; connect-src 'self'; font-src 'self'; frame-src 'self'; frame-ancestors 'self'; form-action 'self'; base-uri 'self'; object-src 'none'")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "SAMEORIGIN")
+		h.Set("Referrer-Policy", "same-origin")
+		h.Set("Permissions-Policy", "camera=(self), microphone=(), geolocation=()")
+		next.ServeHTTP(w, r)
+	})
+}
+
 func New(h *handlers.Handlers) http.Handler {
 	r := chi.NewRouter()
 
@@ -113,6 +129,7 @@ func New(h *handlers.Handlers) http.Handler {
 	// Middleware
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
+	r.Use(securityHeaders)
 	r.Use(middleware.Compress(5))
 	r.Use(noCache)
 	r.Use(reqinfo.Middleware(h.Config.TrustedProxies))
