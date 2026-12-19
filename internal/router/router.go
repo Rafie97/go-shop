@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	"github.com/rafa/go-shop/internal/guestid"
 	"github.com/rafa/go-shop/internal/handlers"
 	"github.com/rafa/go-shop/internal/ratelimit"
 	"github.com/rafa/go-shop/internal/reqinfo"
@@ -62,7 +63,7 @@ func securityHeaders(next http.Handler) http.Handler {
 	})
 }
 
-func New(h *handlers.Handlers) http.Handler {
+func New(h *handlers.Handlers, guest *guestid.Signer) http.Handler {
 	r := chi.NewRouter()
 
 	// redirectToPublicURL sends requests for any other origin to the canonical
@@ -133,6 +134,7 @@ func New(h *handlers.Handlers) http.Handler {
 	r.Use(middleware.Compress(5))
 	r.Use(noCache)
 	r.Use(reqinfo.Middleware(h.Config.TrustedProxies))
+	r.Use(guest.Middleware)
 	if h.Config.PublicURL != nil {
 		r.Use(redirectToPublicURL(h.Config.PublicURL))
 	}

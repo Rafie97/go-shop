@@ -20,6 +20,13 @@ in the same commit. `docs/plans/STATUS.md` is history, not current truth.
 - Admin/staff accounts are the only authenticated users; only `admin` manages
   users and roles. Admins can create staff, reset passwords and disable
   accounts; staff change their own password.
+- Guest identity: each browser gets a random guest ID in a server-signed
+  `goshop_guest` cookie (HttpOnly, SameSite=Lax, Secure when `PUBLIC_URL` is
+  https; HMAC key generated once and stored in `app_settings` under
+  `guest_cookie_key`). The guest ID is used **only** for rate limits — carts
+  and receipts stay in localStorage and review authorship still uses the
+  `X-Guest-Id` header. A client that discards the cookie is not trusted; it
+  just falls back to the per-IP limits.
 - LANs are hostile: setup, login, reviews and the other public POST routes are
   guarded (one-time setup code, throttling, per-IP rate limits, body limits),
   and `X-Forwarded-*` headers are trusted only from configured proxy addresses.

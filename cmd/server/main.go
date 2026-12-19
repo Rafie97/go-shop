@@ -11,6 +11,7 @@ import (
 
 	"github.com/rafa/go-shop/internal/config"
 	"github.com/rafa/go-shop/internal/db"
+	"github.com/rafa/go-shop/internal/guestid"
 	"github.com/rafa/go-shop/internal/handlers"
 	"github.com/rafa/go-shop/internal/router"
 	"github.com/rafa/go-shop/internal/services"
@@ -41,7 +42,12 @@ func main() {
 		log.Printf("First-run setup required: open /setup and enter this one-time setup code: %s", svc.Setup.Code())
 	}
 	h := handlers.New(svc, cfg, pool)
-	r := router.New(h)
+
+	guestKey, err := guestid.LoadOrCreate(context.Background(), pool)
+	if err != nil {
+		log.Fatalf("Failed to load guest cookie signing key: %v", err)
+	}
+	r := router.New(h, guestid.New(guestKey, cfg.SecureCookies()))
 
 	// Prune expired sessions at startup and once a day after that.
 	cleanupCtx, stopCleanup := context.WithCancel(context.Background())

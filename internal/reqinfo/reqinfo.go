@@ -22,6 +22,17 @@ type Info struct {
 	Scheme string
 	// Host is the Host header sent by the client.
 	Host string
+	// GuestID is the server-signed browser identifier from the guest cookie,
+	// present only when the request carried a valid cookie. It is used for
+	// rate limiting only (never for identity or authorization).
+	GuestID string
+}
+
+// WithGuestID returns a copy of ctx whose Info carries the guest ID.
+func WithGuestID(ctx context.Context, guestID string) context.Context {
+	info := Get(ctx)
+	info.GuestID = guestID
+	return context.WithValue(ctx, contextKey{}, info)
 }
 
 // Middleware attaches Info to the request context.

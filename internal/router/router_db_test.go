@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/rafa/go-shop/internal/auth"
 	"github.com/rafa/go-shop/internal/config"
+	"github.com/rafa/go-shop/internal/guestid"
 	"github.com/rafa/go-shop/internal/handlers"
 	"github.com/rafa/go-shop/internal/router"
 	"github.com/rafa/go-shop/internal/services"
@@ -28,7 +29,11 @@ func newTestRouter(t *testing.T) (*handlers.Handlers, http.Handler) {
 	}
 	svc := services.New(pool)
 	h := handlers.New(svc, cfg, pool)
-	return h, router.New(h)
+	key, err := guestid.LoadOrCreate(context.Background(), pool)
+	if err != nil {
+		t.Fatalf("loading guest key: %v", err)
+	}
+	return h, router.New(h, guestid.New(key, cfg.SecureCookies()))
 }
 
 func postSetup(t *testing.T, r http.Handler, code, username string) *httptest.ResponseRecorder {
