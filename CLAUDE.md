@@ -267,7 +267,12 @@ There is no sqlc (it was removed; services write SQL by hand).
   Without `PUBLIC_URL` the app runs over plain HTTP for development only.
 - `noCache` middleware sends `Cache-Control: no-cache` for everything; static
   filenames are not hashed, so do not add long-lived immutable caching for
-  `/static/`.
+  `/static/`. Conditional requests for `/static/` are ignored (always 200,
+  in Go and in the NixOS nginx location) because Nix store files all have
+  mtime 1, so a changed file could otherwise get a 304.
+- Request log: one line per request after `reqinfo`, ending in
+  `client=<real client IP> peer=<RemoteAddr>`; the deployment check reads
+  `client=` from two devices.
 - Every response carries security headers: CSP (`script-src 'self'`,
   `style-src 'self' 'unsafe-inline'`, same-origin framing for the preview
   iframe), `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`,

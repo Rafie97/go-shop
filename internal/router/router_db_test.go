@@ -1,7 +1,10 @@
 package router_test
 
 import (
+	"bytes"
 	"context"
+	"log"
+	"os"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -739,5 +742,39 @@ func TestReviewBulkDeleteRoutes(t *testing.T) {
 	r.ServeHTTP(rec, req)
 	if rec.Code == http.StatusSeeOther && strings.Contains(rec.Header().Get("Location"), "msg=bulk") {
 		t.Fatal("unauthenticated bulk delete succeeded")
+	}
+}
+
+// Static files are always sent in full: Nix store files share one mtime, so a
+// conditional request must never get a stale 304.
+func TestStaticIgnoresConditionalRequests(t *testing.T) {
+	_, r := newTestRouter(t)
+	req := httptest.NewRequest(http.MethodGet, "/static/css/app.css", nil)
+	req.Header.Set("If-Modified-Since", time.Now().Add(time.Hour).UTC().Format(http.TimeFormat))
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || rec.Body.Len() == 0 {
+		t.Fatalf("conditional static request status=%d len=%d, want 200 with body", rec.Code, rec.Body.Len())
+	}
+	if rec.Header().Get("Cache-Control") != "no-cache" {
+		t.Fatalf("Cache-Control = %q", rec.Header().Get("Cache-Control"))
+	}
+}
+
+// The request log shows the forwarded client IP behind a trusted proxy.
+func TestRequestLogShowsClientIP(t *testing.T) {
+	_, r := newTestRouterWith(t, func(cfg *config.Config) {
+		cfg.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("172.30.0.10/32")}
+	})
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	req := httptest.NewRequest(http.MethodGet, "/api/health", nil)
+	req.RemoteAddr = "172.30.0.10:5555"
+	req.Header.Set("X-Forwarded-For", "192.168.1.77")
+	r.ServeHTTP(httptest.NewRecorder(), req)
+	if !strings.Contains(buf.String(), "client=192.168.1.77") {
+		t.Fatalf("request log = %q, want client=192.168.1.77", buf.String())
 	}
 }

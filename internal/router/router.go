@@ -1,10 +1,12 @@
 package router
 
 import (
+	"log"
 	"net/http"
 	"net/url"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -42,6 +44,42 @@ func noCache(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")
 		next.ServeHTTP(w, r)
+	})
+}
+
+// alwaysFresh drops conditional request headers so static files are always
+// sent in full. File names are not hashed and Nix store files all carry
+// mtime 1, so If-Modified-Since would answer 304 for a changed file after an
+// upgrade. Static assets are small and served over the LAN.
+func alwaysFresh(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Header.Del("If-Modified-Since")
+		r.Header.Del("If-None-Match")
+		r.Header.Del("If-Range")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// requestLog logs one line per request with the real client IP (from
+// reqinfo, so it must run after reqinfo.Middleware): behind a trusted proxy
+// that is the shopper's address, not the proxy's. Deployments check it from
+// two devices to confirm per-client rate limits work.
+func requestLog(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+		defer func() {
+			status := ww.Status()
+			if status == 0 {
+				status = http.StatusOK
+			}
+			client := "-"
+			if ip := reqinfo.Get(r.Context()).ClientIP; ip.IsValid() {
+				client = ip.String()
+			}
+			log.Printf("%s %s %d %dB %s client=%s peer=%s", r.Method, r.URL.Path, status, ww.BytesWritten(), time.Since(start).Round(time.Microsecond), client, r.RemoteAddr)
+		}()
+		next.ServeHTTP(ww, r)
 	})
 }
 
@@ -144,12 +182,12 @@ func New(h *handlers.Handlers, guest *guestid.Signer) http.Handler {
 	}
 
 	// Middleware
-	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
 	r.Use(securityHeaders)
 	r.Use(middleware.Compress(5))
 	r.Use(noCache)
 	r.Use(reqinfo.Middleware(h.Config.TrustedProxies))
+	r.Use(requestLog)
 	r.Use(guest.Middleware)
 	if h.Config.PublicURL != nil {
 		r.Use(redirectToPublicURL(h.Config.PublicURL))
@@ -161,7 +199,7 @@ func New(h *handlers.Handlers, guest *guestid.Signer) http.Handler {
 
 	// Static files
 	fileServer := http.FileServer(noDirListing{http.Dir(h.Config.StaticDir)})
-	r.Handle("/static/*", http.StripPrefix("/static/", fileServer))
+	r.Handle("/static/*", http.StripPrefix("/static/", alwaysFresh(fileServer)))
 
 	// Setup routes (only if not configured)
 	r.Get("/setup", h.Pages.Setup)

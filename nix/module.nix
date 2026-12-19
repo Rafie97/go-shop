@@ -24,14 +24,20 @@ let
     else if cfg.acme.enable then "https://${cfg.domain}"
     else null;
 
-  trustedProxies =
-    if cfg.trustedProxies != null then cfg.trustedProxies
-    else if cfg.nginx.enable then [ "127.0.0.1/32" "::1/128" ]
-    else [ ];
-
   upstreamHost = if listenAddress == "0.0.0.0" then "127.0.0.1"
     else if listenAddress == "::" then "::1"
     else listenAddress;
+
+  # nginx connects from the address it dials; when the app listens on a LAN
+  # address instead of loopback, that address must be trusted too.
+  upstreamPrefix = if lib.hasInfix ":" upstreamHost then "${upstreamHost}/128" else "${upstreamHost}/32";
+  trustedProxies =
+    if cfg.trustedProxies != null then cfg.trustedProxies
+    else if cfg.nginx.enable then
+      lib.unique ([ "127.0.0.1/32" "::1/128" ] ++ lib.optional (!(lib.elem upstreamHost [ "127.0.0.1" "::1" ])) upstreamPrefix)
+    else [ ];
+
+  pgSetup = lib.optional (config.systemd.services ? postgresql-setup) "postgresql-setup.service";
 in
 {
   options.services.go-shop = {
@@ -122,6 +128,17 @@ in
       '';
     };
 
+    environmentFile = mkOption {
+      type = types.nullOr types.externalPath;
+      default = null;
+      example = "/run/secrets/go-shop.env";
+      description = ''
+        Optional systemd EnvironmentFile (outside the Nix store) for secrets,
+        for example `DATABASE_URL=postgres://goshop:...@db.lan/goshop` when the
+        database is remote. Values here override `databaseUrl`.
+      '';
+    };
+
     environment = mkOption {
       type = types.attrsOf types.str;
       default = { };
@@ -178,7 +195,7 @@ in
       };
 
       credentialsFile = mkOption {
-        type = types.nullOr types.path;
+        type = types.nullOr types.externalPath;
         default = null;
         example = "/run/secrets/go-shop-acme.env";
         description = ''
@@ -244,8 +261,10 @@ in
 
     systemd.services.go-shop = {
       description = "Go Shop Server";
-      after = [ "network.target" ] ++ lib.optional cfg.database.createLocally "postgresql.service";
-      requires = lib.optional cfg.database.createLocally "postgresql.service";
+      # postgresql-setup.service (current nixpkgs) creates the role and
+      # database; wait for it so the first boot does not race it.
+      after = [ "network.target" ] ++ lib.optionals cfg.database.createLocally ([ "postgresql.service" ] ++ pgSetup);
+      requires = lib.optionals cfg.database.createLocally ([ "postgresql.service" ] ++ pgSetup);
       wantedBy = [ "multi-user.target" ];
 
       environment = {
@@ -264,6 +283,7 @@ in
         Group = cfg.user;
         WorkingDirectory = "${cfg.package}/share/go-shop";
         ExecStart = lib.getExe cfg.package;
+        EnvironmentFile = lib.mkIf (cfg.environmentFile != null) cfg.environmentFile;
         Restart = "always";
         RestartSec = 5;
 
@@ -288,9 +308,12 @@ in
     # Certificate through DNS-01 only. acceptTerms is deliberately not set
     # here: the machine's owner sets security.acme.acceptTerms themselves.
     security.acme = mkIf cfg.acme.enable {
-      defaults.email = cfg.acme.email;
       certs.${cfg.domain} = {
+        email = cfg.acme.email;
         dnsProvider = cfg.acme.dnsProvider;
+        # Ask a public resolver for the propagation check: with split DNS on
+        # the router the local answer for the domain would mislead lego.
+        dnsResolver = lib.mkDefault "1.1.1.1:53";
         environmentFile = cfg.acme.credentialsFile;
         group = config.services.nginx.group;
       };
@@ -319,7 +342,12 @@ in
         locations."/static/" = {
           root = "${cfg.package}/share/go-shop";
           tryFiles = "$uri =404";
+          # Nix store files all have mtime 1, so Last-Modified/ETag would only
+          # change with the file size: a same-size update would get a 304.
+          # Always send the file (the LAN makes that cheap).
           extraConfig = ''
+            etag off;
+            if_modified_since off;
             add_header Cache-Control "no-cache" always;
             add_header X-Content-Type-Options "nosniff" always;
           '';

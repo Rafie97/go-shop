@@ -1,7 +1,8 @@
 # HTTPS for the shop with a certificate from ACME DNS-01.
 # Default provider: Cloudflare (CF_API_TOKEN with Zone:DNS:Edit on the zone).
-# For another provider, build Caddy with its module (CADDY_DNS_MODULE in .env)
-# and replace the `dns` line with that module's syntax.
+# For another provider, build Caddy with its module (CADDY_DNS_MODULE in .env),
+# replace the `dns` line with that module's syntax and put its credentials in
+# docker/caddy/caddy.env.
 {
 	email {$ACME_EMAIL}
 }
@@ -9,6 +10,9 @@
 {$SHOP_DOMAIN} {
 	tls {
 		dns cloudflare {env.CF_API_TOKEN}
+		# Public resolvers for the DNS-01 propagation check: with split DNS
+		# on the router the local answer for the domain would mislead it.
+		resolvers 1.1.1.1 9.9.9.9
 	}
 
 	# Caddy sets X-Forwarded-For/-Proto/-Host itself and ignores the ones

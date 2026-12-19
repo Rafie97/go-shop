@@ -57,7 +57,9 @@ What the module sets up: PostgreSQL with a `goshop` database and role, the
 app as system user `goshop` on `127.0.0.1:8080`, nginx on 80/443 (HTTP
 redirects to HTTPS) with the certificate, `PUBLIC_URL=https://<domain>` and
 `TRUSTED_PROXIES` for the local nginx, and the firewall ports 80/443
-(`openFirewall`). Without nginx (`nginx.enable = false`) the app listens on
+(`openFirewall`). Secrets for the app itself (for example a remote
+`DATABASE_URL` with a password) go in `environmentFile`, never in the Nix
+config. Without nginx (`nginx.enable = false`) the app listens on
 `0.0.0.0:8080` over plain HTTP.
 
 ## Option B: Docker on Linux
@@ -67,12 +69,16 @@ cp .env.example .env      # set SHOP_DOMAIN, ACME_EMAIL, CF_API_TOKEN, POSTGRES_
 docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d --build
 ```
 
-Set `POSTGRES_PASSWORD` before the first start: PostgreSQL reads it only
-when its data volume is created. Caddy (`docker/caddy`) terminates HTTPS on
+Needs Docker Compose 2.24.4 or newer. Set `POSTGRES_PASSWORD` (letters and
+digits only, it goes into a URL) before the first start: PostgreSQL reads it
+only when its data volume is created. If you ran the development stack
+first, run `docker compose down -v` before starting the TLS stack, or the
+app cannot log in to the old `goshop/goshop` database. Caddy (`docker/caddy`) terminates HTTPS on
 80/443 with a DNS-01 certificate and is the app's only trusted proxy (fixed
 address `172.30.0.10`). For a DNS provider other than Cloudflare set
-`CADDY_DNS_MODULE` in `.env` and change the `dns` line in
-`docker/caddy/Caddyfile`.
+`CADDY_DNS_MODULE` in `.env`, change the `dns` line in
+`docker/caddy/Caddyfile` and put the provider's credentials in
+`docker/caddy/caddy.env`.
 
 `docker compose up` without the override is the development stack: plain
 HTTP on `:8080`, Postgres on `127.0.0.1:5432` with the `goshop/goshop` dev
@@ -91,9 +97,11 @@ password.
 ## Check after deploying
 
 - **Client IPs:** from two different phones, load any page and check the app
-  log. Each request line must show that phone's LAN address. If every line
-  shows the proxy or a Docker gateway address, `TRUSTED_PROXIES` or the Docker
-  networking is wrong, and all shoppers share one set of rate limits.
+  log (`journalctl -u go-shop -f` or `docker compose logs -f app`). Each
+  request line ends with `client=<address> peer=<address>`: `client=` must be
+  that phone's LAN address (`peer=` is the proxy). If `client=` shows the
+  proxy or a Docker gateway address for every phone, `TRUSTED_PROXIES` or the
+  Docker networking is wrong, and all shoppers share one set of rate limits.
 - **HTTPS:** the Scan tab asks for the camera and reads a barcode.
 - **Staff lockout:** a staff member who has signed in on a device before can
   still sign in while someone else is guessing their password (known devices
