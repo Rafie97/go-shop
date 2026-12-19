@@ -20,6 +20,9 @@ type Auth struct {
 	pool       *pgxpool.Pool
 	Sessions   *SessionManager
 	LoginGuard *LoginGuard
+	// Devices signs staff device cookies. Nil disables the known-device
+	// login lane (every attempt then uses the shared guard).
+	Devices *DeviceCookies
 	*Middleware
 }
 

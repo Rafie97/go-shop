@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -34,6 +36,7 @@ func newTestRouter(t *testing.T) (*handlers.Handlers, http.Handler) {
 	if err != nil {
 		t.Fatalf("loading guest key: %v", err)
 	}
+	h.Auth.Devices = auth.NewDeviceCookies(key, cfg.SecureCookies())
 	return h, router.New(h, guestid.New(key, cfg.SecureCookies()))
 }
 
@@ -426,5 +429,156 @@ func TestRolePermissionsThroughRouter(t *testing.T) {
 	}
 	if rec := do(http.MethodGet, "/admin/inventory", managerSession.Token); rec.Code != http.StatusSeeOther {
 		t.Fatalf("old manager session after promotion = %d, want redirect to login", rec.Code)
+	}
+}
+
+func postLogin(r http.Handler, username, password, remoteAddr string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+	form := url.Values{"username": {username}, "password": {password}}
+	req := httptest.NewRequest(http.MethodPost, "/admin/login", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.RemoteAddr = remoteAddr
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	return rec
+}
+
+func deviceCookie(rec *httptest.ResponseRecorder) *http.Cookie {
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == auth.DeviceCookieName && c.Value != "" {
+			return c
+		}
+	}
+	return nil
+}
+
+// Regression: one client flooding an account with parallel wrong guesses used
+// to keep its per-account queue full so every correct login got a 429. A
+// browser that already logged in (staff device cookie) must still get in
+// quickly, from another IP and from the attacker's own IP.
+func TestKnownDeviceLoginSurvivesGuessFlood(t *testing.T) {
+	h, r := newTestRouter(t)
+	ctx := context.Background()
+	if err := h.Auth.CreateFirstAdmin(ctx, auth.RegisterInput{Username: "boss", Password: "password123", Name: "Boss"}); err != nil {
+		t.Fatal(err)
+	}
+	// Production settings for the guard.
+	h.Auth.LoginGuard = auth.NewLoginGuard(4, 3, 5, 500*time.Millisecond, 8*time.Second)
+
+	const attacker = "192.168.1.66:5000"
+	const staffIP = "192.168.1.20:5000"
+
+	first := postLogin(r, "boss", "password123", staffIP)
+	dev := deviceCookie(first)
+	if first.Code != http.StatusSeeOther || dev == nil {
+		t.Fatalf("first login status=%d device cookie=%v", first.Code, dev)
+	}
+	if dev.Path != "/admin" || !dev.HttpOnly || dev.SameSite != http.SameSiteStrictMode {
+		t.Fatalf("device cookie attributes = %+v", dev)
+	}
+
+	floodCtx, stop := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	var busy atomic.Int64
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for floodCtx.Err() == nil {
+				if rec := postLogin(r, "boss", "wrong-guess", attacker); rec.Code == http.StatusTooManyRequests {
+					busy.Add(1)
+					time.Sleep(2 * time.Millisecond)
+				}
+			}
+		}()
+	}
+	t.Cleanup(func() { stop(); wg.Wait() })
+	time.Sleep(300 * time.Millisecond)
+
+	// Without the device cookie the flooded account is unavailable: the
+	// correct password is refused (queue full) or would wait past 2s. This
+	// proves the flood reproduces the original lockout.
+	start := time.Now()
+	if rec := postLogin(r, "boss", "password123", staffIP); rec.Code == http.StatusSeeOther && time.Since(start) < 2*time.Second {
+		t.Fatalf("unknown-device login got through the flood in %v; the test is not exercising the lockout", time.Since(start))
+	}
+
+	for _, ip := range []string{staffIP, attacker} {
+		for i := 0; i < 10; i++ {
+			start := time.Now()
+			rec := postLogin(r, "boss", "password123", ip, dev)
+			elapsed := time.Since(start)
+			if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/admin" {
+				t.Fatalf("known-device login %d from %s: status=%d body=%q", i+1, ip, rec.Code, rec.Body.String())
+			}
+			if elapsed > 2*time.Second {
+				t.Fatalf("known-device login %d from %s took %v", i+1, ip, elapsed)
+			}
+			if c := deviceCookie(rec); c != nil {
+				dev = c
+			}
+		}
+	}
+	t.Logf("flood requests refused as busy: %d", busy.Load())
+}
+
+// A device cookie is not a password and is invalidated by a password reset,
+// by disabling the account, and by being presented for another username.
+func TestDeviceCookieInvalidation(t *testing.T) {
+	h, r := newTestRouter(t)
+	ctx := context.Background()
+	if err := h.Auth.CreateFirstAdmin(ctx, auth.RegisterInput{Username: "boss", Password: "password123", Name: "Boss"}); err != nil {
+		t.Fatal(err)
+	}
+	mia, err := h.Services.Users.CreateStaff(ctx, services.CreateStaffInput{Username: "mia", Password: "password123", Name: "Mia", Role: "manager"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	miaID := mia.ID
+
+	rec := postLogin(r, "mia", "password123", "192.168.1.30:1")
+	dev := deviceCookie(rec)
+	if dev == nil {
+		t.Fatal("no device cookie after login")
+	}
+	known := func(username string) bool {
+		req := httptest.NewRequest(http.MethodPost, "/admin/login", nil)
+		req.AddCookie(dev)
+		_, ok := h.Auth.KnownDevice(ctx, req, username)
+		return ok
+	}
+	if !known("mia") {
+		t.Fatal("fresh device cookie not recognised")
+	}
+	if known("boss") {
+		t.Fatal("mia's device cookie recognised for boss")
+	}
+	// The cookie alone never logs in.
+	if rec := postLogin(r, "mia", "wrong-password", "192.168.1.30:1", dev); rec.Code == http.StatusSeeOther {
+		t.Fatal("device cookie with a wrong password logged in")
+	}
+
+	if err := h.Services.Users.ResetPassword(ctx, miaID, "newpassword1"); err != nil {
+		t.Fatal(err)
+	}
+	if known("mia") {
+		t.Fatal("device cookie still valid after password reset")
+	}
+
+	rec = postLogin(r, "mia", "newpassword1", "192.168.1.30:1")
+	dev = deviceCookie(rec)
+	if dev == nil || !known("mia") {
+		t.Fatal("re-login did not issue a valid device cookie")
+	}
+	if err := h.Services.Users.SetDisabled(ctx, miaID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Services.Users.SetDisabled(ctx, miaID, false); err != nil {
+		t.Fatal(err)
+	}
+	if known("mia") {
+		t.Fatal("device cookie still valid after the account was disabled")
 	}
 }

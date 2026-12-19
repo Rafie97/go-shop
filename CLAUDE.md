@@ -34,7 +34,20 @@ in the same commit. `docs/plans/STATUS.md` is history, not current truth.
   username run one at a time, failures for that account add a growing delay
   (500ms doubling to 8s, reset on success, 15-minute expiry), at most 4
   password checks run at once, and the waiting queue is capped per username
-  (3) and per IP (5) (a full queue is the only login 429); usernames over 100
+  (3) and per IP (5); total waiting (queue plus delay) is capped at 9s, and
+  a full queue or a wait past that budget renders the login page with a
+  "try again" message and status 429. Known staff devices: after a
+  successful staff login the browser gets a signed `goshop_staff_device`
+  cookie (user ID, random device ID, the user's `users.device_epoch`;
+  HttpOnly, SameSite=Strict, Path=/admin, Secure when `PUBLIC_URL` is https,
+  400 days; key derived from the persisted app key with a different purpose
+  than the guest cookie). A login with a valid device cookie for that
+  username uses its own lane keyed by device — own queue, own failure delay,
+  reserved password-check slots, no IP queue — so guesses without the cookie
+  (even from the same IP) cannot delay or block it. The cookie never
+  replaces the password; a password reset/change or disabling the account
+  bumps `device_epoch`, which invalidates every device cookie of that user.
+  Usernames over 100
   characters are rejected before the throttle; unknown usernames still do a
   dummy bcrypt compare so they take as long as wrong passwords; every limiter
   map is hard-capped and expired entries are removed by janitor timers; IPv6

@@ -221,3 +221,118 @@ func TestLoginGuardEvictsAtCapAndPrunesOnTimer(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+// A flood on an account (queue full, IP queue full) never delays or blocks a
+// known device's attempt for the same account.
+func TestLoginGuardDeviceLaneIgnoresAccountFlood(t *testing.T) {
+	g := NewLoginGuard(4, 2, 3, 200*time.Millisecond, 200*time.Millisecond)
+
+	// Give alice a failure so every flood attempt waits.
+	a, err := g.Acquire(context.Background(), "alice", "attacker")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Release(false)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var wg sync.WaitGroup
+	for i := 0; i < 6; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for ctx.Err() == nil {
+				if att, err := g.Acquire(ctx, "alice", "attacker"); err == nil {
+					att.Release(false)
+				} else {
+					time.Sleep(time.Millisecond)
+				}
+			}
+		}()
+	}
+	time.Sleep(50 * time.Millisecond)
+
+	// The flood holds the per-account and per-IP queues.
+	if _, err := g.Acquire(context.Background(), "alice", "attacker"); !errors.Is(err, ErrLoginBusy) {
+		t.Fatalf("flooded Acquire err = %v, want ErrLoginBusy", err)
+	}
+
+	for i := 0; i < 5; i++ {
+		start := time.Now()
+		att, err := g.AcquireDevice(context.Background(), "device-1")
+		if err != nil {
+			t.Fatalf("device attempt %d: %v", i, err)
+		}
+		att.Release(true)
+		if d := time.Since(start); d > 50*time.Millisecond {
+			t.Fatalf("device attempt %d waited %v during flood", i, d)
+		}
+	}
+	cancel()
+	wg.Wait()
+}
+
+func TestLoginGuardDeviceFailuresAreSeparate(t *testing.T) {
+	g := NewLoginGuard(4, 3, 5, 60*time.Millisecond, 60*time.Millisecond)
+	att, err := g.AcquireDevice(context.Background(), "dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	att.Release(false)
+
+	start := time.Now()
+	att, err = g.AcquireDevice(context.Background(), "dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	att.Release(true)
+	if d := time.Since(start); d < 50*time.Millisecond {
+		t.Fatalf("device failure delay = %v, want >= 60ms", d)
+	}
+	// The account lane for any username is unaffected.
+	if d := acquireRelease(t, g, "dev", "ip1", true); d > 30*time.Millisecond {
+		t.Fatalf("account lane delayed by device failure: %v", d)
+	}
+}
+
+// When the failure delay would push total waiting past the budget the guard
+// answers ErrLoginTimeout at once instead of sleeping.
+func TestLoginGuardWaitBudget(t *testing.T) {
+	g := NewLoginGuard(4, 3, 5, time.Second, time.Second)
+	g.SetMaxWait(200 * time.Millisecond)
+
+	att, err := g.Acquire(context.Background(), "alice", "ip1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	att.Release(false)
+
+	start := time.Now()
+	_, err = g.Acquire(context.Background(), "alice", "ip1")
+	if !errors.Is(err, ErrLoginTimeout) {
+		t.Fatalf("err = %v, want ErrLoginTimeout", err)
+	}
+	if d := time.Since(start); d > 100*time.Millisecond {
+		t.Fatalf("timeout took %v, want immediate", d)
+	}
+	// The turn was handed back: a new account attempt is still served.
+	if d := acquireRelease(t, g, "bob", "ip1", true); d > 30*time.Millisecond {
+		t.Fatalf("bob delayed %v", d)
+	}
+
+	// Queue wait counts too: a waiter behind a slow holder times out.
+	g2 := NewLoginGuard(4, 3, 5, 0, 0)
+	g2.SetMaxWait(100 * time.Millisecond)
+	holder, err := g2.Acquire(context.Background(), "carol", "ip1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start = time.Now()
+	if _, err := g2.Acquire(context.Background(), "carol", "ip2"); !errors.Is(err, ErrLoginTimeout) {
+		t.Fatalf("queued err = %v, want ErrLoginTimeout", err)
+	}
+	if d := time.Since(start); d > 300*time.Millisecond {
+		t.Fatalf("queued timeout took %v", d)
+	}
+	holder.Release(true)
+}

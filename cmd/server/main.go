@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/rafa/go-shop/internal/auth"
 	"github.com/rafa/go-shop/internal/config"
 	"github.com/rafa/go-shop/internal/db"
 	"github.com/rafa/go-shop/internal/guestid"
@@ -47,6 +48,9 @@ func main() {
 	if err != nil {
 		log.Fatalf("Failed to load guest cookie signing key: %v", err)
 	}
+	// Staff device cookies use a key derived from the same persisted secret
+	// with a different purpose, so neither cookie verifies as the other.
+	h.Auth.Devices = auth.NewDeviceCookies(guestKey, cfg.SecureCookies())
 	r := router.New(h, guestid.New(guestKey, cfg.SecureCookies()))
 
 	// Prune expired sessions at startup and once a day after that.

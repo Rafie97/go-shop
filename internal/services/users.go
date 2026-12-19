@@ -162,7 +162,8 @@ func (s *UsersService) UpdateRole(ctx context.Context, id uuid.UUID, role string
 	return user, nil
 }
 
-// ResetPassword sets a new password for the user and ends all their sessions.
+// ResetPassword sets a new password for the user, ends all their sessions
+// and invalidates their staff device cookies (device_epoch bump).
 func (s *UsersService) ResetPassword(ctx context.Context, id uuid.UUID, newPassword string) error {
 	hash, err := auth.HashPassword(newPassword)
 	if err != nil {
@@ -175,7 +176,7 @@ func (s *UsersService) ResetPassword(ctx context.Context, id uuid.UUID, newPassw
 	}
 	defer tx.Rollback(ctx)
 
-	tag, err := tx.Exec(ctx, `UPDATE users SET password_hash = $2, updated_at = NOW() WHERE id = $1`, id, hash)
+	tag, err := tx.Exec(ctx, `UPDATE users SET password_hash = $2, device_epoch = device_epoch + 1, updated_at = NOW() WHERE id = $1`, id, hash)
 	if err != nil {
 		return err
 	}
@@ -207,7 +208,7 @@ func (s *UsersService) ChangeOwnPassword(ctx context.Context, id uuid.UUID, curr
 }
 
 // SetDisabled enables or disables an account. Disabling ends that user's
-// sessions and is refused when it would remove the last enabled admin.
+// sessions and invalidates their device cookies, and is refused when it would remove the last enabled admin.
 func (s *UsersService) SetDisabled(ctx context.Context, id uuid.UUID, disabled bool) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -239,7 +240,7 @@ func (s *UsersService) SetDisabled(ctx context.Context, id uuid.UUID, disabled b
 		}
 	}
 
-	if _, err := tx.Exec(ctx, `UPDATE users SET disabled = $2, updated_at = NOW() WHERE id = $1`, id, disabled); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE users SET disabled = $2, device_epoch = device_epoch + CASE WHEN $2 THEN 1 ELSE 0 END, updated_at = NOW() WHERE id = $1`, id, disabled); err != nil {
 		return err
 	}
 	if disabled {

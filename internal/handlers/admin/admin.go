@@ -68,15 +68,24 @@ func (h *Handler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 
 	// Attempts for one username run one at a time with a growing failure
 	// delay, and simultaneous password checks are capped. There is no per-IP
-	// failure lockout: a correct staff login is never rejected because of the
-	// IP's earlier attempts. ErrLoginBusy only means this username or IP
-	// already has the maximum attempts queued at once.
-	ipKey := reqinfo.IPKey(reqinfo.Get(r.Context()).ClientIP)
-	attempt, err := h.Auth.LoginGuard.Acquire(r.Context(), username, ipKey)
+	// failure lockout. A browser with a valid staff device cookie for this
+	// username (set after an earlier successful login) uses its own lane, so
+	// strangers guessing this account's password cannot delay or block it.
+	// ErrLoginBusy means a queue is full; ErrLoginTimeout means the wait
+	// would exceed the guard's budget.
+	device, knownDevice := h.Auth.KnownDevice(r.Context(), r, username)
+	var attempt *auth.LoginAttempt
+	var err error
+	if knownDevice {
+		attempt, err = h.Auth.LoginGuard.AcquireDevice(r.Context(), device.DeviceID)
+	} else {
+		ipKey := reqinfo.IPKey(reqinfo.Get(r.Context()).ClientIP)
+		attempt, err = h.Auth.LoginGuard.Acquire(r.Context(), username, ipKey)
+	}
 	if err != nil {
-		if errors.Is(err, auth.ErrLoginBusy) {
-			http.Error(w, "Too many login attempts at once. Try again shortly.", http.StatusTooManyRequests)
-			return
+		if errors.Is(err, auth.ErrLoginBusy) || errors.Is(err, auth.ErrLoginTimeout) {
+			w.WriteHeader(http.StatusTooManyRequests)
+			admin.Login("Too many login attempts right now. Wait a few seconds and try again.").Render(r.Context(), w)
 		}
 		return
 	}
@@ -108,6 +117,18 @@ func (h *Handler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 		Secure:   h.Config.SecureCookies(),
 		MaxAge:   int(h.Config.SessionExpiry.Seconds()),
 	})
+
+	// Remember this browser as a known staff device (keeping its device ID
+	// when it already had one). It never replaces the password.
+	deviceID := ""
+	if knownDevice {
+		deviceID = device.DeviceID
+	}
+	if c, err := h.Auth.DeviceCookieFor(r.Context(), session.UserID, deviceID); err != nil {
+		log.Printf("staff device cookie: %v", err)
+	} else if c != nil {
+		http.SetCookie(w, c)
+	}
 
 	http.Redirect(w, r, "/admin", http.StatusSeeOther)
 }
