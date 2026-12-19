@@ -112,11 +112,7 @@ func (l *Limiter) StartJanitor(ctx context.Context, interval time.Duration) {
 // trusted when the peer is a configured trusted proxy).
 func (l *Limiter) HTTP(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ip := reqinfo.Get(r.Context()).ClientIP
-		key := ip.String()
-		if !ip.IsValid() {
-			key = "unknown"
-		}
+		key := reqinfo.IPKey(reqinfo.Get(r.Context()).ClientIP)
 		if ok, retry := l.Allow(key); !ok {
 			writeLimitResponse(w, retry)
 			return
@@ -164,11 +160,7 @@ func (c *Combo) StartJanitor(ctx context.Context, interval time.Duration) {
 func (c *Combo) HTTP(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		info := reqinfo.Get(r.Context())
-		ipKey := info.ClientIP.String()
-		if !info.ClientIP.IsValid() {
-			ipKey = "unknown"
-		}
-		if ok, retry := c.Allow(info.GuestID, ipKey); !ok {
+		if ok, retry := c.Allow(info.GuestID, reqinfo.IPKey(info.ClientIP)); !ok {
 			writeLimitResponse(w, retry)
 			return
 		}

@@ -70,11 +70,7 @@ func (h *Handler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 	// failure lockout: a correct staff login is never rejected because of the
 	// IP's earlier attempts. ErrLoginBusy only means this username or IP
 	// already has the maximum attempts queued at once.
-	ip := reqinfo.Get(r.Context()).ClientIP
-	ipKey := ip.String()
-	if !ip.IsValid() {
-		ipKey = "unknown"
-	}
+	ipKey := reqinfo.IPKey(reqinfo.Get(r.Context()).ClientIP)
 	attempt, err := h.Auth.LoginGuard.Acquire(r.Context(), username, ipKey)
 	if err != nil {
 		if errors.Is(err, auth.ErrLoginBusy) {

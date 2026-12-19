@@ -35,6 +35,20 @@ func WithGuestID(ctx context.Context, guestID string) context.Context {
 	return context.WithValue(ctx, contextKey{}, info)
 }
 
+// IPKey returns the rate-limit key for an address: IPv4 addresses are used
+// as-is and IPv6 addresses are grouped by their /64 prefix, so one client
+// cannot rotate through addresses inside its subnet to evade a limit.
+func IPKey(ip netip.Addr) string {
+	if !ip.IsValid() {
+		return "unknown"
+	}
+	ip = ip.Unmap()
+	if ip.Is4() {
+		return ip.String()
+	}
+	return netip.PrefixFrom(ip, 64).Masked().String()
+}
+
 // Middleware attaches Info to the request context.
 func Middleware(trusted []netip.Prefix) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {

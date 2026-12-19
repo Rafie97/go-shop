@@ -54,6 +54,28 @@ func TestForwardedHeadersUsedFromTrustedProxy(t *testing.T) {
 	}
 }
 
+func TestIPKeyGroupsIPv6BySixtyFour(t *testing.T) {
+	a := IPKey(netip.MustParseAddr("2001:db8:1:2::1"))
+	b := IPKey(netip.MustParseAddr("2001:db8:1:2:ffff:ffff:ffff:9"))
+	if a != b {
+		t.Fatalf("same /64 should share a key: %q vs %q", a, b)
+	}
+	c := IPKey(netip.MustParseAddr("2001:db8:1:3::1"))
+	if a == c {
+		t.Fatalf("different /64 should not share a key: %q", a)
+	}
+
+	if got := IPKey(netip.MustParseAddr("192.168.1.5")); got != "192.168.1.5" {
+		t.Fatalf("IPv4 key = %q", got)
+	}
+	if got := IPKey(netip.MustParseAddr("::ffff:192.168.1.5")); got != "192.168.1.5" {
+		t.Fatalf("IPv4-mapped key = %q, want unmapped IPv4", got)
+	}
+	if got := IPKey(netip.Addr{}); got != "unknown" {
+		t.Fatalf("invalid address key = %q", got)
+	}
+}
+
 func TestForwardedForTrimsIPv4MappedAddresses(t *testing.T) {
 	trusted := []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}
 	info := captureInfo(t, trusted, "[::ffff:127.0.0.1]:4444", map[string]string{

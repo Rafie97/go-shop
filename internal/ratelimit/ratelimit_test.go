@@ -141,6 +141,34 @@ func TestComboJanitorPrunesBothLimiters(t *testing.T) {
 	}
 }
 
+func TestComboHTTPSharesIPv6SubnetBudget(t *testing.T) {
+	combo := NewCombo(100, 1, time.Minute)
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	handler := reqinfo.Middleware(nil)(combo.HTTP(next))
+
+	request := func(remoteAddr string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "http://shop.lan/partials/cart/render", nil)
+		req.RemoteAddr = remoteAddr
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+
+	if rec := request("[2001:db8:1:2::1]:1111"); rec.Code != http.StatusOK {
+		t.Fatalf("first address status = %d, want 200", rec.Code)
+	}
+	// A different address in the same /64 shares the budget.
+	if rec := request("[2001:db8:1:2:ffff::9]:2222"); rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("same /64 status = %d, want 429", rec.Code)
+	}
+	// Another /64 has its own budget.
+	if rec := request("[2001:db8:1:3::1]:3333"); rec.Code != http.StatusOK {
+		t.Fatalf("different /64 status = %d, want 200", rec.Code)
+	}
+}
+
 func TestComboAppliesGuestAndIPBudget(t *testing.T) {
 	combo := NewCombo(2, 3, time.Minute)
 

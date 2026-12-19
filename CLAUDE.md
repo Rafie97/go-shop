@@ -37,8 +37,8 @@ in the same commit. `docs/plans/STATUS.md` is history, not current truth.
   (3) and per IP (5) (a full queue is the only login 429); usernames over 100
   characters are rejected before the throttle; unknown usernames still do a
   dummy bcrypt compare so they take as long as wrong passwords; every limiter
-  map is hard-capped and expired entries are removed by janitor timers;
-  public POSTs are
+  map is hard-capped and expired entries are removed by janitor timers; IPv6
+  clients are grouped by /64 for every IP-based limit; public POSTs are
   capped at 240/min per guest ID plus an overall 1200/min per IP; review
   posts at 10/min per guest ID plus 30/min per IP; requests without a valid
   guest cookie count only against the IP cap; every non-GET request body is
