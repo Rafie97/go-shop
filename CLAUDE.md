@@ -207,9 +207,22 @@ There is no sqlc (it was removed; services write SQL by hand).
     published ports keep the client IP; use host networking if the bridge
     rewrites it), verified from a second device by checking the request log
     line in the app container.
-- **NixOS**: `flake.nix` exports `nixosModules.go-shop` (systemd unit, nginx
-  reverse proxy, optional ACME, local Postgres). `nix/module.nix` and
-  `nix/package.nix` are older duplicates not referenced by the flake.
+- **NixOS**: `flake.nix` exports `packages.go-shop` (from `nix/package.nix`,
+  static `CGO_ENABLED=0` binary, templ generated with the vendored CLI) and
+  `nixosModules.go-shop` (from `nix/module.nix`; these two files are the only
+  Nix definitions). The module runs the app as system user `goshop` (same
+  name as the database role, for peer auth on the local PostgreSQL), sets
+  `LISTEN_ADDR`, `STATIC_DIR`, `TRUSTED_PROXIES` (local nginx by default),
+  `PUBLIC_URL` (`https://<domain>` when ACME is on) and
+  `ADMIN_ALLOWED_NETWORKS`, and has `listenAddress` (default 127.0.0.1 behind
+  nginx, 0.0.0.0 without it), `openFirewall` (80/443 with nginx, else the app
+  port) and `environment` for extra variables. TLS: `acme.enable` issues the
+  certificate with DNS-01 only (`acme.dnsProvider` + `acme.credentialsFile`,
+  a lego environment file kept outside the store; assertions refuse
+  HTTP-01, `localhost` and a missing email). The module never sets
+  `security.acme.acceptTerms`: the machine owner sets it. nginx serves
+  `/static/` from the package with `Cache-Control: no-cache` and
+  `nosniff` (no immutable caching: file names are not hashed).
 - Env vars read by `internal/config`:
   - `LISTEN_ADDR` (default `:8080`)
   - `DATABASE_URL` (default NixOS Unix-socket `goshop`)
