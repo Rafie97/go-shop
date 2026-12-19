@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/rafa/go-shop/internal/ratelimit"
 )
 
 var (
@@ -19,6 +20,7 @@ var (
 type Auth struct {
 	pool     *pgxpool.Pool
 	Sessions *SessionManager
+	Throttle *ratelimit.Backoff
 	*Middleware
 }
 
@@ -27,9 +29,20 @@ func New(pool *pgxpool.Pool, sessionExpiry time.Duration) *Auth {
 	return &Auth{
 		pool:       pool,
 		Sessions:   sessions,
+		Throttle:   ratelimit.NewBackoff(500*time.Millisecond, 8*time.Second),
 		Middleware: NewMiddleware(sessions),
 	}
 }
+
+// dummyPasswordHash is compared against when the username does not exist, so
+// an unknown username takes as long as a wrong password.
+var dummyPasswordHash = func() string {
+	hash, err := HashPassword("go-shop-timing-equalizer")
+	if err != nil {
+		return ""
+	}
+	return hash
+}()
 
 type RegisterInput struct {
 	Username string
@@ -92,6 +105,7 @@ func (a *Auth) Login(ctx context.Context, input LoginInput) (*SessionData, error
 		input.Username,
 	).Scan(&userID, &hash, &disabled)
 	if err != nil {
+		CheckPassword(input.Password, dummyPasswordHash)
 		return nil, ErrInvalidCredentials
 	}
 

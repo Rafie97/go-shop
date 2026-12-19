@@ -5,10 +5,12 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/rafa/go-shop/internal/handlers"
+	"github.com/rafa/go-shop/internal/ratelimit"
 	"github.com/rafa/go-shop/internal/reqinfo"
 )
 
@@ -91,6 +93,23 @@ func New(h *handlers.Handlers) http.Handler {
 		})
 	}
 
+	// Per-IP limits for unauthenticated POST endpoints. State is in memory
+	// because the app runs as a single process.
+	publicPosts := ratelimit.New(240, time.Minute)
+	reviewPosts := ratelimit.New(10, time.Minute)
+	loginPosts := ratelimit.New(30, time.Minute)
+
+	const maxRequestBodyBytes = 1 << 20 // 1 MiB
+	limitBody := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.Method {
+			case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+				r.Body = http.MaxBytesReader(w, r.Body, maxRequestBodyBytes)
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+
 	// Middleware
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
@@ -100,6 +119,7 @@ func New(h *handlers.Handlers) http.Handler {
 	if h.Config.PublicURL != nil {
 		r.Use(redirectToPublicURL(h.Config.PublicURL))
 	}
+	r.Use(limitBody)
 	r.Use(requireSetup)
 	r.Use(h.Auth.SessionMiddleware)
 
@@ -109,7 +129,7 @@ func New(h *handlers.Handlers) http.Handler {
 
 	// Setup routes (only if not configured)
 	r.Get("/setup", h.Pages.Setup)
-	r.Post("/setup/admin", h.Pages.SetupCreateAdmin)
+	r.With(publicPosts.HTTP).Post("/setup/admin", h.Pages.SetupCreateAdmin)
 
 	// Public pages (mobile app, guest mode: no customer accounts)
 	r.Get("/", h.Pages.Home)
@@ -130,25 +150,25 @@ func New(h *handlers.Handlers) http.Handler {
 	// browser's localStorage; these endpoints price/render it server-side.
 	r.Route("/partials", func(r chi.Router) {
 		r.Get("/scan-result", h.Partials.ScanResult)
-		r.Post("/cart/render", h.Partials.CartRender)
-		r.Post("/cart/checkout", h.Partials.CartCheckout)
+		r.With(publicPosts.HTTP).Post("/cart/render", h.Partials.CartRender)
+		r.With(publicPosts.HTTP).Post("/cart/checkout", h.Partials.CartCheckout)
 		r.Get("/map-legend", h.Partials.MapLegend)
 		r.Get("/map-legend-default", h.Partials.MapLegendDefault)
 		r.Get("/map-search", h.Partials.MapSearch)
 		r.Get("/item/{id}/price-history", h.Partials.ItemPriceHistory)
 		r.Get("/item/{id}/reviews", h.Partials.ItemReviews)
-		r.Post("/item/{id}/reviews", h.Partials.ItemReviewSubmit)
-		r.Post("/wishlists/render", h.Partials.WishlistsRender)
-		r.Post("/wishlists/detail", h.Partials.WishlistDetailRender)
-		r.Post("/wishlists/picker", h.Partials.WishlistPickerRender)
-		r.Post("/receipts/render", h.Partials.ReceiptsRender)
-		r.Post("/receipts/detail", h.Partials.ReceiptDetailRender)
+		r.With(reviewPosts.HTTP).Post("/item/{id}/reviews", h.Partials.ItemReviewSubmit)
+		r.With(publicPosts.HTTP).Post("/wishlists/render", h.Partials.WishlistsRender)
+		r.With(publicPosts.HTTP).Post("/wishlists/detail", h.Partials.WishlistDetailRender)
+		r.With(publicPosts.HTTP).Post("/wishlists/picker", h.Partials.WishlistPickerRender)
+		r.With(publicPosts.HTTP).Post("/receipts/render", h.Partials.ReceiptsRender)
+		r.With(publicPosts.HTTP).Post("/receipts/detail", h.Partials.ReceiptDetailRender)
 	})
 
 	// Admin portal
 	r.Route("/admin", func(r chi.Router) {
 		r.Get("/login", h.Admin.LoginPage)
-		r.Post("/login", h.Admin.LoginSubmit)
+		r.With(loginPosts.HTTP).Post("/login", h.Admin.LoginSubmit)
 		r.Post("/logout", h.Admin.Logout)
 
 		// Protected admin routes

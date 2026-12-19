@@ -7,12 +7,14 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/rafa/go-shop/internal/auth"
 	"github.com/rafa/go-shop/internal/config"
 	"github.com/rafa/go-shop/internal/models"
+	"github.com/rafa/go-shop/internal/reqinfo"
 	"github.com/rafa/go-shop/internal/services"
 	"github.com/rafa/go-shop/templates/admin"
 	"github.com/rafa/go-shop/templates/layouts"
@@ -57,6 +59,21 @@ func (h *Handler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 	username := r.FormValue("username")
 	password := r.FormValue("password")
 
+	// Throttle by username and client IP with a short growing delay. Failures
+	// are counted at attempt time and cleared on success, so there is no
+	// permanent lockout and a shopper cannot lock staff out.
+	userKey := "u:" + strings.ToLower(strings.TrimSpace(username))
+	ipKey := "ip:" + reqinfo.Get(r.Context()).ClientIP.String()
+	if delay := h.Auth.Throttle.Begin(userKey, ipKey); delay > 0 {
+		timer := time.NewTimer(delay)
+		select {
+		case <-timer.C:
+		case <-r.Context().Done():
+			timer.Stop()
+			return
+		}
+	}
+
 	session, err := h.Auth.Login(r.Context(), auth.LoginInput{
 		Username: username,
 		Password: password,
@@ -65,6 +82,7 @@ func (h *Handler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 		admin.Login("Invalid username or password").Render(r.Context(), w)
 		return
 	}
+	h.Auth.Throttle.Reset(userKey, ipKey)
 
 	if session.Role != "admin" && session.Role != "manager" {
 		h.Auth.Logout(r.Context(), session.Token)

@@ -23,6 +23,11 @@ in the same commit. `docs/plans/STATUS.md` is history, not current truth.
 - LANs are hostile: setup, login, reviews and the other public POST routes are
   guarded (one-time setup code, throttling, per-IP rate limits, body limits),
   and `X-Forwarded-*` headers are trusted only from configured proxy addresses.
+  Limits: login failures delay per username+IP (500ms doubling to 8s, reset on
+  success, entries expire — no lockout); unknown usernames still do a dummy
+  bcrypt compare so they take as long as wrong passwords; public POSTs are
+  capped at 240/min per IP, review posts at 10/min, admin login POSTs at
+  30/min; every non-GET request body is capped at 1 MiB.
 - Scanner: camera access is only available in a secure context; the app works
   over plain HTTP for development but browsing on the LAN is expected to use
   the HTTPS `PUBLIC_URL`.
