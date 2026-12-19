@@ -11,11 +11,20 @@ function showToast(message, type = 'success') {
 
   const toast = document.createElement('div');
   toast.className = `toast toast-${type}`;
-  toast.innerHTML = `
-    <span class="toast-message">${message}</span>
-    <button class="toast-close" onclick="this.parentElement.remove()">&times;</button>
-  `;
 
+  const text = document.createElement('span');
+  text.className = 'toast-message';
+  text.textContent = message;
+
+  const close = document.createElement('button');
+  close.className = 'toast-close';
+  close.type = 'button';
+  close.setAttribute('data-dismiss-toast', '');
+  close.setAttribute('aria-label', 'Dismiss');
+  close.textContent = '\u00d7';
+
+  toast.appendChild(text);
+  toast.appendChild(close);
   container.appendChild(toast);
 
   // Auto-remove after 3 seconds
@@ -23,6 +32,18 @@ function showToast(message, type = 'success') {
     toast.remove();
   }, 3000);
 }
+
+// Toasts are dismissed via a data attribute so no inline event handlers (which
+// the Content-Security-Policy blocks) are needed.
+document.addEventListener('click', (event) => {
+  const target = event.target;
+  if (!target || typeof target.closest !== 'function') return;
+  const dismiss = target.closest('[data-dismiss-toast]');
+  if (dismiss) {
+    const toast = dismiss.closest('.toast');
+    if (toast) toast.remove();
+  }
+});
 
 function createToastContainer() {
   const container = document.createElement('div');
