@@ -3,9 +3,12 @@ package services
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/rafa/go-shop/internal/models"
 )
@@ -127,15 +130,17 @@ func (s *ItemsService) GetPromos(ctx context.Context) ([]models.Item, error) {
 	return items, nil
 }
 
+// Search matches name, barcode or category (case-insensitive, LIKE
+// wildcards in query are matched literally).
 func (s *ItemsService) Search(ctx context.Context, query string) ([]models.Item, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT id, barcode, name, category, image_link, price, promo, stock, is_recipe, created_at, updated_at
 		FROM items
-		WHERE name ILIKE '%' || $1 || '%'
-		   OR barcode ILIKE '%' || $1 || '%'
-		   OR category ILIKE '%' || $1 || '%'
+		WHERE name ILIKE '%' || $1 || '%' ESCAPE '\'
+		   OR barcode ILIKE '%' || $1 || '%' ESCAPE '\'
+		   OR category ILIKE '%' || $1 || '%' ESCAPE '\'
 		ORDER BY name
-	`, query)
+	`, likeEscaper.Replace(query))
 	if err != nil {
 		return nil, err
 	}
@@ -166,6 +171,20 @@ type CreateItemInput struct {
 	Stock     int
 }
 
+// ErrDuplicateBarcode is returned when another item already has the barcode.
+var ErrDuplicateBarcode = errors.New("another item already uses this barcode")
+
+// mapItemWriteError turns the barcode UNIQUE violation into ErrDuplicateBarcode.
+func mapItemWriteError(err error) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" && strings.Contains(pgErr.ConstraintName, "barcode") {
+		return ErrDuplicateBarcode
+	}
+	return err
+}
+
+// Create inserts an item. Empty (or whitespace-only) barcode, category and
+// image link are stored as NULL, so any number of items can have no barcode.
 func (s *ItemsService) Create(ctx context.Context, input CreateItemInput) (*models.Item, error) {
 	var item models.Item
 	err := s.pool.QueryRow(ctx, `
@@ -173,10 +192,10 @@ func (s *ItemsService) Create(ctx context.Context, input CreateItemInput) (*mode
 		VALUES ($1, $2, $3, $4, $5, $6, $7)
 		RETURNING id, barcode, name, category, image_link, price, promo, stock, is_recipe, created_at, updated_at
 	`,
-		nullableString(input.Barcode),
-		input.Name,
-		nullableString(input.Category),
-		nullableString(input.ImageLink),
+		nullableString(strings.TrimSpace(input.Barcode)),
+		strings.TrimSpace(input.Name),
+		nullableString(strings.TrimSpace(input.Category)),
+		nullableString(strings.TrimSpace(input.ImageLink)),
 		input.Price,
 		input.Promo,
 		input.Stock,
@@ -185,7 +204,7 @@ func (s *ItemsService) Create(ctx context.Context, input CreateItemInput) (*mode
 		&item.Price, &item.Promo, &item.Stock, &item.IsRecipe, &item.CreatedAt, &item.UpdatedAt,
 	)
 	if err != nil {
-		return nil, err
+		return nil, mapItemWriteError(err)
 	}
 	if err := s.recordPrice(ctx, item.ID, item.Price); err != nil {
 		return nil, err
@@ -193,6 +212,9 @@ func (s *ItemsService) Create(ctx context.Context, input CreateItemInput) (*mode
 	return &item, nil
 }
 
+// UpdateItemInput changes only the fields that are set. For the nullable
+// text fields (Barcode, Category, ImageLink) nil means "leave unchanged" and
+// a pointer to an empty or whitespace-only string means "clear to NULL".
 type UpdateItemInput struct {
 	Barcode   *string
 	Name      *string
@@ -207,10 +229,10 @@ func (s *ItemsService) Update(ctx context.Context, id uuid.UUID, input UpdateIte
 	var item models.Item
 	err := s.pool.QueryRow(ctx, `
 		UPDATE items SET
-			barcode = COALESCE($2, barcode),
-			name = COALESCE($3, name),
-			category = COALESCE($4, category),
-			image_link = COALESCE($5, image_link),
+			barcode = CASE WHEN $2::text IS NULL THEN barcode ELSE NULLIF(btrim($2::text), '') END,
+			name = COALESCE(btrim($3::text), name),
+			category = CASE WHEN $4::text IS NULL THEN category ELSE NULLIF(btrim($4::text), '') END,
+			image_link = CASE WHEN $5::text IS NULL THEN image_link ELSE NULLIF(btrim($5::text), '') END,
 			price = COALESCE($6, price),
 			promo = COALESCE($7, promo),
 			stock = COALESCE($8, stock),
@@ -224,7 +246,7 @@ func (s *ItemsService) Update(ctx context.Context, id uuid.UUID, input UpdateIte
 		&item.Price, &item.Promo, &item.Stock, &item.IsRecipe, &item.CreatedAt, &item.UpdatedAt,
 	)
 	if err != nil {
-		return nil, err
+		return nil, mapItemWriteError(err)
 	}
 	if err := s.recordPrice(ctx, item.ID, item.Price); err != nil {
 		return nil, err
@@ -318,7 +340,7 @@ func (s *ItemsService) CountPromos(ctx context.Context) (int64, error) {
 
 func (s *ItemsService) CountLowStock(ctx context.Context) (int64, error) {
 	var count int64
-	err := s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM items WHERE stock < 10`).Scan(&count)
+	err := s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM items WHERE stock < 10 AND NOT is_recipe`).Scan(&count)
 	return count, err
 }
 

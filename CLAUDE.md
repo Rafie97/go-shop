@@ -174,20 +174,27 @@ There is no sqlc (it was removed; services write SQL by hand).
 6. Admin mutations are non-GET HTMX requests with the cookie session;
    SameSite=Lax is the CSRF defense. Do not add state-changing GET routes.
    Feedback uses the `HX-Trigger` `showToast` payload.
-7. Services live in `internal/services`, take `*pgxpool.Pool`, keep SELECT
+7. Items: barcode, category and image link are nullable. In
+   `UpdateItemInput` (and `PUT /admin/inventory/{id}`) a field that is not
+   sent is left unchanged and a field sent empty (or whitespace) is cleared
+   to NULL, so any number of items can have no barcode; a barcode already
+   used by another item returns `services.ErrDuplicateBarcode`, shown as a
+   toast. Admin form errors use `toastNoSwap` (toast + `HX-Reswap: none`)
+   so the form keeps what staff typed. Item search escapes LIKE wildcards.
+8. Services live in `internal/services`, take `*pgxpool.Pool`, keep SELECT
    column order identical to the `Scan` order, and map `pgx.ErrNoRows` to 404
    in the handler.
-8. Schema changes go in both `internal/db/conn.go` (`runMigrationStatements`)
+9. Schema changes go in both `internal/db/conn.go` (`runMigrationStatements`)
    and `db/schema.sql`, and must be idempotent. `CREATE TABLE IF NOT EXISTS`
    does not alter existing tables; future column changes need explicit
    `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`.
-9. CSS goes in `static/css/app.css` (customer) or `static/css/admin.css`,
+10. CSS goes in `static/css/app.css` (customer) or `static/css/admin.css`,
    under a `/* Section */` comment, using `--space-*` / `--text-*` variables.
    No `<style>` blocks and no inline `style=` for layout. Viewport-specific
    layout switches use media queries (see scan page and map page).
-10. No new dependencies unless required; run `go mod vendor` after adding one.
-11. Stay in scope; verify before finishing (commands below).
-12. No inline `<script>` blocks, no templ `script` templates and no `on*=`
+11. No new dependencies unless required; run `go mod vendor` after adding one.
+12. Stay in scope; verify before finishing (commands below).
+13. No inline `<script>` blocks, no templ `script` templates and no `on*=`
     attributes. The CSP is `script-src 'self'`; put behavior in `static/js/*`
     and wire it with `data-*` attributes or delegated listeners (see
     `app.js`, `map-editor.js`, `preview.js`, `recipes.js`, `scanner.js`).
@@ -321,15 +328,9 @@ Still open:
 - [ ] **P2** Admin Recipes UI links to `/admin/recipes/new`,
       `/admin/recipes/{id}`, `/admin/recipes/search-items`, `POST
       /admin/recipes`, `PUT /admin/recipes/{id}` — none are routed (404).
-- [ ] **P2** `ItemsService.Update` writes `barcode = ''` when the field is
-      cleared (Create maps empty to NULL); two such items violate the UNIQUE
-      constraint. Normalise empty strings to NULL.
-- [ ] **P2** `ItemsService.Search` does not escape LIKE wildcards (map search
-      does).
 - [ ] **P2** Schema drift: `users.role` CHECK exists only in `db/schema.sql`;
       `cart_items`, `wishlists`, `wishlist_items`, `receipts`, `receipt_items`
       tables are unused since guest mode.
-- [ ] **P2** The dashboard low-stock count includes recipe items (stock 0).
 - [ ] Not verifiable without real hardware: a NixOS boot with ACME issuance,
       Docker image builds and Caddy issuance, the two-device client IP check,
       and camera scanning on phones.

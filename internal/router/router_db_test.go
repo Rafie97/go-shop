@@ -778,3 +778,81 @@ func TestRequestLogShowsClientIP(t *testing.T) {
 		t.Fatalf("request log = %q, want client=192.168.1.77", buf.String())
 	}
 }
+
+func adminSession(t *testing.T, h *handlers.Handlers) *http.Cookie {
+	t.Helper()
+	ctx := context.Background()
+	if err := h.Auth.CreateFirstAdmin(ctx, auth.RegisterInput{Username: "boss", Password: "password123", Name: "Boss"}); err != nil {
+		t.Fatal(err)
+	}
+	users, _ := h.Services.Users.GetAll(ctx)
+	sess, err := h.Auth.Sessions.Create(ctx, users[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &http.Cookie{Name: "session", Value: sess.Token}
+}
+
+func sendForm(r http.Handler, method, path string, form url.Values, cookie *http.Cookie) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("HX-Request", "true")
+	req.AddCookie(cookie)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestInventoryUpdateFormSemantics(t *testing.T) {
+	h, r := newTestRouter(t)
+	ctx := context.Background()
+	cookie := adminSession(t, h)
+	a, _ := h.Services.Items.Create(ctx, services.CreateItemInput{Name: "Apples", Barcode: "111", Price: 2})
+	b, _ := h.Services.Items.Create(ctx, services.CreateItemInput{Name: "Bananas", Barcode: "222", Price: 1})
+
+	// Clearing the barcode field stores NULL, for two items in a row.
+	for _, it := range []struct{ id, name string }{{a.ID.String(), "Apples"}, {b.ID.String(), "Bananas"}} {
+		rec := sendForm(r, http.MethodPut, "/admin/inventory/"+it.id, url.Values{
+			"name": {it.name}, "barcode": {""}, "category": {""}, "image_link": {""}, "price": {"2"}, "stock": {"5"},
+		}, cookie)
+		if rec.Code != http.StatusOK || rec.Header().Get("HX-Reswap") == "none" {
+			t.Fatalf("clear barcode on %s: status=%d trigger=%q", it.name, rec.Code, rec.Header().Get("HX-Trigger"))
+		}
+	}
+	got, _ := h.Services.Items.GetByID(ctx, a.ID)
+	if got.Barcode.Valid {
+		t.Fatal("cleared barcode was not stored as NULL")
+	}
+
+	// A form without the price field leaves the price alone.
+	rec := sendForm(r, http.MethodPut, "/admin/inventory/"+a.ID.String(), url.Values{"name": {"Apples"}, "barcode": {"999"}}, cookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("partial update status=%d", rec.Code)
+	}
+	got, _ = h.Services.Items.GetByID(ctx, a.ID)
+	if got.Price != 2 || got.Barcode.String != "999" {
+		t.Fatalf("partial update: price=%v barcode=%v", got.Price, got.Barcode)
+	}
+
+	// Duplicate barcode: clear toast, no swap, nothing changed.
+	rec = sendForm(r, http.MethodPut, "/admin/inventory/"+b.ID.String(), url.Values{"name": {"Bananas"}, "barcode": {"999"}}, cookie)
+	if rec.Header().Get("HX-Reswap") != "none" || !strings.Contains(rec.Header().Get("HX-Trigger"), "already uses this barcode") {
+		t.Fatalf("duplicate barcode: status=%d reswap=%q trigger=%q", rec.Code, rec.Header().Get("HX-Reswap"), rec.Header().Get("HX-Trigger"))
+	}
+
+	// Invalid numbers and an empty name are refused instead of saved as 0/"".
+	for _, form := range []url.Values{
+		{"name": {"Bananas"}, "price": {"abc"}},
+		{"name": {"Bananas"}, "stock": {"-1"}},
+		{"name": {"  "}},
+	} {
+		rec = sendForm(r, http.MethodPut, "/admin/inventory/"+b.ID.String(), form, cookie)
+		if rec.Header().Get("HX-Reswap") != "none" {
+			t.Fatalf("invalid form %v was accepted", form)
+		}
+	}
+	got, _ = h.Services.Items.GetByID(ctx, b.ID)
+	if got.Name != "Bananas" || got.Price != 2 {
+		t.Fatalf("invalid forms changed the item: %+v", got)
+	}
+}

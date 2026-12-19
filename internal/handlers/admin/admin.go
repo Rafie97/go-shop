@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/rafa/go-shop/internal/auth"
 	"github.com/rafa/go-shop/internal/config"
 	"github.com/rafa/go-shop/internal/models"
@@ -220,26 +221,105 @@ func (h *Handler) InventoryEditForm(w http.ResponseWriter, r *http.Request) {
 	admin.InventoryEditForm(item).Render(r.Context(), w)
 }
 
+// toastNoSwap answers an HTMX request with an error toast and no swap, so the
+// form keeps what staff typed (the generic htmx error handler would hide the
+// real reason).
+func toastNoSwap(w http.ResponseWriter, message string) {
+	payload, err := json.Marshal(map[string]any{
+		"showToast": map[string]string{"message": message, "type": "error"},
+	})
+	if err == nil {
+		w.Header().Set("HX-Trigger", string(payload))
+	}
+	w.Header().Set("HX-Reswap", "none")
+	w.WriteHeader(http.StatusOK)
+}
+
+// itemFormError validates the fields shared by create and update. Only
+// fields present in the form are checked.
+func itemFormError(form map[string][]string) string {
+	if v, ok := form["name"]; ok {
+		name := strings.TrimSpace(firstValue(v))
+		if name == "" {
+			return "Enter a name for the item."
+		}
+		if utf8.RuneCountInString(name) > 255 {
+			return "The name can be at most 255 characters."
+		}
+	}
+	for _, field := range []string{"barcode", "category"} {
+		if v, ok := form[field]; ok && utf8.RuneCountInString(strings.TrimSpace(firstValue(v))) > 255 {
+			return "The " + field + " can be at most 255 characters."
+		}
+	}
+	if v, ok := form["price"]; ok {
+		if p, err := strconv.ParseFloat(strings.TrimSpace(firstValue(v)), 64); err != nil || p < 0 || p > 1e6 {
+			return "Enter a price of 0 or more."
+		}
+	}
+	if v, ok := form["stock"]; ok {
+		if n, err := strconv.Atoi(strings.TrimSpace(firstValue(v))); err != nil || n < 0 || n > 1e6 {
+			return "Enter a stock count of 0 or more."
+		}
+	}
+	return ""
+}
+
+func firstValue(v []string) string {
+	if len(v) == 0 {
+		return ""
+	}
+	return v[0]
+}
+
+// optionalString returns a pointer to the trimmed form value, or nil when the
+// field was not sent at all (meaning "leave unchanged").
+func optionalString(form map[string][]string, field string) *string {
+	v, ok := form[field]
+	if !ok {
+		return nil
+	}
+	s := strings.TrimSpace(firstValue(v))
+	return &s
+}
+
+func (h *Handler) itemWriteFailed(w http.ResponseWriter, err error, action string) {
+	if errors.Is(err, services.ErrDuplicateBarcode) {
+		toastNoSwap(w, "Another item already uses this barcode.")
+		return
+	}
+	log.Printf("admin: %s item: %v", action, err)
+	http.Error(w, "Failed to "+action+" item", http.StatusInternalServerError)
+}
+
 func (h *Handler) InventoryCreate(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "Invalid form", http.StatusBadRequest)
 		return
 	}
+	if _, ok := r.PostForm["name"]; !ok {
+		toastNoSwap(w, "Enter a name for the item.")
+		return
+	}
+	if msg := itemFormError(r.PostForm); msg != "" {
+		toastNoSwap(w, msg)
+		return
+	}
 
-	price, _ := strconv.ParseFloat(r.FormValue("price"), 64)
-	stock, _ := strconv.Atoi(r.FormValue("stock"))
+	price, _ := strconv.ParseFloat(strings.TrimSpace(r.PostFormValue("price")), 64)
+	stock, _ := strconv.Atoi(strings.TrimSpace(r.PostFormValue("stock")))
 
 	_, err := h.Services.Items.Create(r.Context(), services.CreateItemInput{
-		Name:      r.FormValue("name"),
-		Barcode:   r.FormValue("barcode"),
-		Category:  r.FormValue("category"),
-		ImageLink: r.FormValue("image_link"),
+		Name:      r.PostFormValue("name"),
+		Barcode:   r.PostFormValue("barcode"),
+		Category:  r.PostFormValue("category"),
+		ImageLink: r.PostFormValue("image_link"),
 		Price:     price,
 		Stock:     stock,
-		Promo:     r.FormValue("promo") == "on",
+		Promo:     r.PostFormValue("promo") == "on",
 	})
 	if err != nil {
-		http.Error(w, "Failed to create item", http.StatusInternalServerError)
+		h.itemWriteFailed(w, err, "create")
 		return
 	}
 
@@ -250,6 +330,10 @@ func (h *Handler) InventoryCreate(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// InventoryUpdate changes the fields the form sends. A text field that is
+// sent empty is cleared (barcode, category and image link become NULL); a
+// field that is not sent at all is left unchanged. The promo checkbox is part
+// of the edit form, so its absence means "not on sale".
 func (h *Handler) InventoryUpdate(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
@@ -261,26 +345,34 @@ func (h *Handler) InventoryUpdate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid form", http.StatusBadRequest)
 		return
 	}
+	if msg := itemFormError(r.PostForm); msg != "" {
+		toastNoSwap(w, msg)
+		return
+	}
 
-	name := r.FormValue("name")
-	barcode := r.FormValue("barcode")
-	category := r.FormValue("category")
-	imageLink := r.FormValue("image_link")
-	price, _ := strconv.ParseFloat(r.FormValue("price"), 64)
-	stock, _ := strconv.Atoi(r.FormValue("stock"))
-	promo := r.FormValue("promo") == "on"
+	input := services.UpdateItemInput{
+		Name:      optionalString(r.PostForm, "name"),
+		Barcode:   optionalString(r.PostForm, "barcode"),
+		Category:  optionalString(r.PostForm, "category"),
+		ImageLink: optionalString(r.PostForm, "image_link"),
+	}
+	if v := optionalString(r.PostForm, "price"); v != nil {
+		price, _ := strconv.ParseFloat(*v, 64)
+		input.Price = &price
+	}
+	if v := optionalString(r.PostForm, "stock"); v != nil {
+		stock, _ := strconv.Atoi(*v)
+		input.Stock = &stock
+	}
+	promo := r.PostFormValue("promo") == "on"
+	input.Promo = &promo
 
-	_, err = h.Services.Items.Update(r.Context(), id, services.UpdateItemInput{
-		Name:      &name,
-		Barcode:   &barcode,
-		Category:  &category,
-		ImageLink: &imageLink,
-		Price:     &price,
-		Stock:     &stock,
-		Promo:     &promo,
-	})
-	if err != nil {
-		http.Error(w, "Failed to update item", http.StatusInternalServerError)
+	if _, err = h.Services.Items.Update(r.Context(), id, input); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			http.Error(w, "Item not found", http.StatusNotFound)
+			return
+		}
+		h.itemWriteFailed(w, err, "update")
 		return
 	}
 
