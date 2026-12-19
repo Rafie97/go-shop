@@ -146,13 +146,18 @@ db/schema.sql             Docker init schema (must mirror internal/db/conn.go)
 docs/plans/               historical implementation plans + STATUS.md
 ```
 
-`*_templ.go` files are generated, gitignored and NOT committed: run
-`templ generate` after editing `.templ` (the Dockerfile and flake do it at
-build time). `vendor/` IS committed (`go mod vendor`).
+`*_templ.go` files are generated, gitignored and NOT committed (except the
+ones inside `vendor/`, which belong to vendored modules): run
+`make generate` (= `go run github.com/a-h/templ/cmd/templ generate`) after
+editing `.templ`; the Dockerfile and flake do it at build time. The templ CLI
+is pinned by `go.mod` and vendored through `internal/tools/tools.go`, so the
+generator always matches the vendored templ runtime — never use a templ from
+`go install …@latest` or nixpkgs. `vendor/` IS committed (`go mod vendor`).
+There is no sqlc (it was removed; services write SQL by hand).
 
 ## Rules for changes
 
-1. Never edit `*_templ.go`; edit the `.templ` file and run `templ generate`.
+1. Never edit `*_templ.go`; edit the `.templ` file and run `make generate`.
 2. Never build HTML with `fmt.Sprintf`, string concatenation or `w.Write` —
    render a templ component (templ escapes automatically). Plain-text and JSON
    responses are the only exceptions.
@@ -250,8 +255,8 @@ build time). `vendor/` IS committed (`go mod vendor`).
 ## Commands
 
 ```bash
-nix develop              # or: nix-shell -p go templ
-templ generate
+nix develop              # or any Go 1.23+ toolchain
+make generate            # pinned templ: go run github.com/a-h/templ/cmd/templ generate
 go vet ./...
 go build -o bin/server ./cmd/server
 go test ./...            # unit tests; DB-backed tests skip without TEST_DATABASE_URL

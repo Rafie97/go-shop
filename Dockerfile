@@ -3,12 +3,6 @@ FROM golang:1.23-alpine AS builder
 
 RUN apk add --no-cache git curl
 
-# Install templ CLI
-RUN go install github.com/a-h/templ/cmd/templ@latest
-
-# Install sqlc CLI
-RUN go install github.com/sqlc-dev/sqlc/cmd/sqlc@latest
-
 WORKDIR /app
 
 # Copy go module files first for caching
@@ -18,11 +12,8 @@ COPY vendor/ vendor/
 # Copy source code
 COPY . .
 
-# Generate templ templates
-RUN templ generate
-
-# Generate sqlc queries
-RUN sqlc generate
+# Generate templ templates with the templ pinned (and vendored) in go.mod
+RUN go run github.com/a-h/templ/cmd/templ generate
 
 # Build the binary
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /app/bin/server ./cmd/server

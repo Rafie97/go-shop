@@ -6,7 +6,7 @@ dev:
 	@if command -v air > /dev/null; then \
 		air; \
 	else \
-		echo "air not found. Install with: go install github.com/cosmtrek/air@latest"; \
+		echo "air not found. Install with: go install github.com/air-verse/air@latest"; \
 		$(MAKE) run; \
 	fi
 
@@ -14,37 +14,28 @@ dev:
 build: generate
 	CGO_ENABLED=0 go build -ldflags="-s -w" -o bin/server ./cmd/server
 
-# Run tests
+# Run tests (DB-backed tests skip unless TEST_DATABASE_URL is set; the JS
+# lifecycle tests run when node is installed)
 test:
-	go test -v ./...
+	go test ./...
+	@if command -v node > /dev/null; then node --test scripts/js-tests/*.test.js; fi
 
-# Generate templ and sqlc code
+# Generate templ code with the templ version pinned in go.mod (vendored via
+# internal/tools), so it always matches the vendored templ runtime.
+TEMPL = go run github.com/a-h/templ/cmd/templ
 generate:
 	@echo "Generating templ templates..."
-	@if command -v templ > /dev/null; then \
-		templ generate; \
-	else \
-		echo "templ not found. Install with: go install github.com/a-h/templ/cmd/templ@latest"; \
-	fi
-	@echo "Generating sqlc queries..."
-	@if command -v sqlc > /dev/null; then \
-		sqlc generate; \
-	else \
-		echo "sqlc not found. Install with: go install github.com/sqlc-dev/sqlc/cmd/sqlc@latest"; \
-	fi
+	$(TEMPL) generate
 
-# Clean build artifacts
+# Clean build artifacts (vendored modules keep their own *_templ.go files)
 clean:
 	rm -rf bin/
 	rm -rf tmp/
-	find . -name "*_templ.go" -delete
+	find . -path ./vendor -prune -o -name "*_templ.go" -type f -print -exec rm {} +
 
-# Install dependencies
+# Install dev tools (templ needs no install: it is vendored)
 install:
-	go mod download
-	go install github.com/a-h/templ/cmd/templ@latest
-	go install github.com/sqlc-dev/sqlc/cmd/sqlc@latest
-	go install github.com/cosmtrek/air@latest
+	go install github.com/air-verse/air@latest
 
 # Run without hot reload
 run: generate
@@ -98,7 +89,7 @@ help:
 	@echo "Development:"
 	@echo "  make dev       - Start dev server with hot reload (requires air)"
 	@echo "  make run       - Run server without hot reload"
-	@echo "  make generate  - Generate templ and sqlc code"
+	@echo "  make generate  - Generate templ code (pinned templ)"
 	@echo "  make test      - Run tests"
 	@echo ""
 	@echo "Building:"
