@@ -1,206 +1,216 @@
-# Go Shop - Claude Code Instructions
+# Go Shop — Claude Code Guide
 
-Self-hosted grocery store shopping assistant built with Go, HTMX, and templ.
-This is a port of the React Native/Expo app in `../scan-containers`.
+Self-hosted grocery shopping assistant. One Go binary serves both a mobile-first
+customer app and an admin portal from the same origin. Runs as a simple container
+or as a NixOS module from this flake, normally on a LAN server so any device on
+the network can reach the shop (by IP or LAN hostname) — including the closest
+router / WAN edge.
 
-## Current Status
+Keep this file current: when behavior, config, or deployment changes, update it
+in the same commit. `docs/plans/STATUS.md` is history, not current truth.
 
-**Build status**: Compiles successfully
-**Runtime status**: Untested - needs database and first run
+## Scope and threat model
 
-### What's Complete
-- [x] Project structure and architecture
-- [x] Go server with chi router (`cmd/server/main.go`)
-- [x] Database schema (`db/schema.sql`)
-- [x] All templ templates (pages, admin, components, layouts)
-- [x] Static assets (CSS, JS including HTMX and barcode scanner)
-- [x] NixOS module with SOPS support (`flake.nix`)
-- [x] Authentication (sessions, middleware, bcrypt passwords)
-- [x] All handlers scaffolded
+- Production runs in a store on the store's LAN (a host near the router/WAN
+  edge). Customers are shoppers on the store Wi-Fi and are **strangers**: every
+  client is untrusted input. There is no customer signup/login (guest mode).
+- The app is **never reachable from the internet**: no port forwarding. HTTPS
+  is obtained with ACME DNS-01 (no HTTP-01), so the server needs no inbound
+  public ports beyond the LAN.
+- Admin/staff accounts are the only authenticated users; only `admin` manages
+  users and roles. Admins can create staff, reset passwords and disable
+  accounts; staff change their own password.
+- LANs are hostile: setup, login, reviews and the other public POST routes are
+  guarded (one-time setup code, throttling, per-IP rate limits, body limits),
+  and `X-Forwarded-*` headers are trusted only from configured proxy addresses.
+- Scanner: camera access is only available in a secure context; the app works
+  over plain HTTP for development but browsing on the LAN is expected to use
+  the HTTPS `PUBLIC_URL`.
 
-### What Needs Work
-- [ ] Test the app actually runs
-- [ ] Verify database migrations work
-- [ ] Test all routes return proper responses
-- [ ] Ensure HTMX partials work correctly
-- [ ] Test barcode scanner with camera
-- [ ] Admin portal functionality
-- [ ] Fix any runtime errors
+## Current state (2026-12)
 
-## Quick Reference
+- **Customer app (guest mode, no accounts)**: `/` redirects to `/scan`;
+  `/scan` (camera barcode scanner), `/promo`, `/promo/all`, `/map`, `/cart`,
+  `/account`, `/account/wishlists`, `/account/wishlists/{id}`,
+  `/account/receipts`, `/account/receipts/{id}`, `/item/{id}`, `/connect`
+  (QR code for phones). Cart, wishlists, receipts and the review author id
+  live in the browser's `localStorage` (`static/js/store.js`). The server only
+  prices that state and renders HTML fragments from `POST /partials/...`.
+  Clearing site data erases everything; nothing syncs between devices.
+- **Admin portal** (`/admin/*`): username + password (bcrypt cost 12), session
+  token in Postgres, cookie `session` (HttpOnly, SameSite=Lax). Roles `admin`
+  and `manager` pass `RequireAdmin`. Pages: dashboard, inventory, promos,
+  store map editor, recipes, users, device preview.
+- **First run**: `/setup` creates the first admin and redirects home once an
+  admin exists. See the backlog about guarding `POST /setup/admin`.
+- **JSON API**: `/api/health`, `/api/setup/status`,
+  `/api/items/barcode/{barcode}`.
+- **Backend**: Go 1.23+ (chi, pgx/v5, templ, skip2/go-qrcode), PostgreSQL.
+  Schema is created idempotently at startup and by `db/schema.sql` for Docker.
 
-### Build Commands
+## Layout
+
+```
+cmd/server/main.go        entry point, HTTP server, graceful shutdown
+internal/config           env config
+internal/db/conn.go       pgx pool + startup migrations (schema lives here)
+internal/auth             sessions (DB tokens), middleware, bcrypt
+internal/router           chi routes + middleware (Logger, Recoverer, Compress, noCache)
+internal/handlers         pages/, partials/, admin/, api/
+internal/services         SQL, pricing, receipt snapshots (pgxpool)
+internal/models           domain types
+templates/                templ files (layouts/, pages/, admin/, components/)
+static/css/app.css        customer styles; admin.css = admin styles
+static/js/store.js        guest localStorage store + hydration
+static/js/scanner.js      camera + BarcodeDetector / ZXing
+static/js/app.js          toasts, grid vars, map fit, HTMX glue
+db/schema.sql             Docker init schema (must mirror internal/db/conn.go)
+docs/plans/               historical implementation plans + STATUS.md
+```
+
+`*_templ.go` files are generated, gitignored and NOT committed: run
+`templ generate` after editing `.templ` (the Dockerfile and flake do it at
+build time). `vendor/` IS committed (`go mod vendor`).
+
+## Rules for changes
+
+1. Never edit `*_templ.go`; edit the `.templ` file and run `templ generate`.
+2. Never build HTML with `fmt.Sprintf`, string concatenation or `w.Write` —
+   render a templ component (templ escapes automatically). Plain-text and JSON
+   responses are the only exceptions.
+3. Page handlers render two ways: full page, or inner content wrapped in
+   `layouts.PageWrapper()` when `r.Header.Get("HX-Request") == "true"`.
+   New pages get an `XPage(...)` (wraps `layouts.AppPage`) and `XContent(...)`.
+4. Customer links navigate inside the shell:
+   `hx-get` + `hx-target="#main-content"` + `hx-push-url="true"` +
+   `hx-swap="innerHTML"`.
+5. State posted from the browser (`/partials/*`) is untrusted input: parse,
+   validate, clamp and re-price server-side. Never trust prices, totals, names
+   or ids from localStorage. Caps live at the top of
+   `internal/handlers/partials/partials.go`.
+6. Admin mutations are non-GET HTMX requests with the cookie session;
+   SameSite=Lax is the CSRF defense. Do not add state-changing GET routes.
+   Feedback uses the `HX-Trigger` `showToast` payload.
+7. Services live in `internal/services`, take `*pgxpool.Pool`, keep SELECT
+   column order identical to the `Scan` order, and map `pgx.ErrNoRows` to 404
+   in the handler.
+8. Schema changes go in both `internal/db/conn.go` (`runMigrationStatements`)
+   and `db/schema.sql`, and must be idempotent. `CREATE TABLE IF NOT EXISTS`
+   does not alter existing tables; future column changes need explicit
+   `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`.
+9. CSS goes in `static/css/app.css` (customer) or `static/css/admin.css`,
+   under a `/* Section */` comment, using `--space-*` / `--text-*` variables.
+   No `<style>` blocks and no inline `style=` for layout. Viewport-specific
+   layout switches use media queries (see scan page and map page).
+10. No new dependencies unless required; run `go mod vendor` after adding one.
+11. Stay in scope; verify before finishing (commands below).
+
+## Deployment model
+
+- One process, one listener serves the customer app and `/admin` to the LAN.
+- **Container**: `Dockerfile` (Alpine, `CGO_ENABLED=0`) + `docker-compose.yml`
+  (app + postgres). `Dockerfile.nix` builds the flake package inside Nix.
+- **NixOS**: `flake.nix` exports `nixosModules.go-shop` (systemd unit, nginx
+  reverse proxy, optional ACME, local Postgres). `nix/module.nix` and
+  `nix/package.nix` are older duplicates not referenced by the flake.
+- Env vars read by `internal/config`:
+  - `LISTEN_ADDR` (default `:8080`)
+  - `DATABASE_URL` (default NixOS Unix-socket `goshop`)
+  - `ENV` (`development` or `production`; default `development`)
+  - `DATA_DIR` (default `/var/lib/go-shop`)
+  - `STATIC_DIR` — declared but NOT used; the router serves `http.Dir("static")`
+    relative to the working directory.
+  - `SESSION_SECRET` — declared but NOT used; sessions are opaque random
+    tokens in Postgres (no signing).
+- **HTTPS and the camera**: barcode scanning needs `getUserMedia`, which
+  browsers only expose in a secure context (HTTPS or localhost). Phones on
+  `http://<lan-ip>` can browse, use the cart and admin, but cannot scan. In
+  `ENV=production` the admin cookie is `Secure` and `/connect` builds
+  `https://` URLs, so production implies TLS (nginx + ACME DNS-01 for a real
+  domain). `development` works over plain HTTP but never allows the camera on
+  a LAN IP.
+- `noCache` middleware sends `Cache-Control: no-cache` for everything; static
+  filenames are not hashed, so do not add long-lived immutable caching for
+  `/static/`.
+
+## Commands
+
 ```bash
-# Enter dev shell
-nix develop
-# OR without flakes:
-nix-shell -p go templ
-
-# Generate templ files (required after .templ changes)
+nix develop              # or: nix-shell -p go templ
 templ generate
-
-# Build binary
+go vet ./...
 go build -o bin/server ./cmd/server
-
-# Run in development
 ENV=development go run ./cmd/server
+
+# Windows local preview (starts docker db, builds, runs):
+powershell -ExecutionPolicy Bypass -File scripts/dev-windows.ps1
 ```
 
-### Project Structure
-```
-cmd/server/main.go      - Entry point
-internal/
-  config/config.go      - Environment config
-  db/db.go              - PostgreSQL connection + migrations
-  auth/                 - Sessions, middleware, passwords
-  handlers/             - HTTP handlers (pages/, admin/, partials/, api/)
-  router/router.go      - All route definitions
-  services/             - Business logic
-  models/types.go       - Domain types
-templates/              - All .templ files
-static/                 - CSS, JS assets
-```
+There are no automated tests yet. Manual checks are tracked in
+`docs/plans/STATUS.md`.
 
-### Key Files to Check When Debugging
-1. `internal/router/router.go` - All routes defined here
-2. `internal/db/db.go` - Database connection and migration
-3. `cmd/server/main.go` - Server startup sequence
-4. `templates/layouts/` - Base HTML layouts
+## Known gaps (reviewed 2026-12-18)
 
-## Human Intervention Points
+- [ ] **P0** `POST /setup/admin` (`pages.SetupCreateAdmin`) never checks
+      whether an admin already exists: anyone on the network can create a new
+      admin at any time. Guard with `Setup.IsComplete` and redirect/404 when
+      setup is already done.
+- [ ] **P0/P1** First-run discovery: `setupCheckMiddleware` in `router.go` is
+      dead code and `/` never redirects to `/setup`, so a fresh install relies
+      on knowing the URL. Wire the guard (skip `/setup`, `/admin/login`,
+      `/static`, `/api/health`) or redirect in `Home`.
+- [ ] **P1** LAN HTTP vs production: admin cookie `Secure: !IsDevelopment`
+      and the `https://` scheme in `Pages.Connect` should follow the request
+      (`r.TLS` or `X-Forwarded-Proto`), not `ENV`; otherwise plain-HTTP LAN
+      with `ENV=production` cannot log in to admin.
+- [ ] **P1** Camera fallback: `scanner.js` loads ZXing from `unpkg.com` and
+      falls back to `/static/js/zxing.min.js`, which does not exist. Vendor it
+      locally (Safari/Firefox and offline LANs need it), drop the CDN, and
+      show a clear message when `!window.isSecureContext`.
+- [ ] **P1** `docker-compose.yml` publishes Postgres `5432:5432` with
+      `goshop/goshop` on every interface. Bind to `127.0.0.1` or drop the host
+      port; the app reaches it over the compose network.
+- [ ] **P1** NixOS module: `LISTEN_ADDR=127.0.0.1` and firewall ports are tied
+      to `nginx.enable`; with nginx off the app is unreachable from the LAN.
+      Add `listenAddress` / `openFirewall` options. Default `domain =
+      "localhost"` with HTTP-01 ACME cannot work for a LAN box; document
+      DNS-01 or add a plain-HTTP/hostname mode.
+- [ ] **P1** nginx `/static/` in the flake module sends `expires 1y` +
+      `immutable`, contradicting the no-cache policy and un-hashed names.
+- [ ] **P1** Dead code to remove or wire up: `Config.SessionSecret` /
+      `SESSION_SECRET`, NixOS `sessionSecretFile` / `autoGenerateSessionSecret`
+      / openssl key generation, `STATIC_DIR`, `sqlc` + `internal/db/queries.sql`
+      (Dockerfile installs and runs sqlc but nothing uses it),
+      `nix/module.nix` + `nix/package.nix`.
+- [ ] **P1** Pin `templ` in the Dockerfile to the version in `go.mod`
+      (`v0.3.977`); `@latest` can emit code incompatible with the vendored
+      templ runtime.
+- [ ] **P2** Admin Recipes UI links to `/admin/recipes/new`,
+      `/admin/recipes/{id}`, `/admin/recipes/search-items`, `POST
+      /admin/recipes`, `PUT /admin/recipes/{id}` — none are routed (404).
+- [ ] **P2** `static/js/app.js` registers `/static/js/sw.js`, which does not
+      exist (404 on every load). Remove it or add a real service worker.
+- [ ] **P2** `ItemsService.Update` writes `barcode = ''` when the field is
+      cleared (Create maps empty to NULL); two such items violate the UNIQUE
+      constraint. Normalise empty strings to NULL.
+- [ ] **P2** `ItemsService.Search` does not escape LIKE wildcards (map search
+      does).
+- [ ] **P2** Sessions are never pruned (`SessionManager.Cleanup` unused).
+- [ ] **P2** Schema drift: `users.role` CHECK exists only in `db/schema.sql`;
+      `cart_items`, `wishlists`, `wishlist_items`, `receipts`, `receipt_items`
+      tables are unused since guest mode.
+- [ ] **P2** Docker runtime runs as root, no HEALTHCHECK, `ENV=development`
+      baked in. `Dockerfile.nix` copies a dynamically linked Nix binary into
+      another nixos/nix image (fragile); prefer `CGO_ENABLED=0` / static build
+      + alpine, or `dockerTools`.
+- [ ] **P2** `SetupCreateAdmin` renders `err.Error()` into the page; the
+      dashboard low-stock count includes recipe items (stock 0).
+- [ ] **P2** No tests, no README, `docs/plans/STATUS.md` is historical.
 
-### 1. Database Setup
+## Reference
 
-**NixOS users**: Skip this - the NixOS module handles it declaratively via `services.postgresql.ensureDatabases`.
-
-**Non-NixOS development only**:
-```bash
-# Create PostgreSQL database and grant permissions
-sudo -u postgres createdb goshop
-sudo -u postgres createuser $USER
-sudo -u postgres psql -c "GRANT ALL ON DATABASE goshop TO $USER;"
-sudo -u postgres psql -d goshop -c "GRANT ALL ON SCHEMA public TO $USER;"
-```
-
-### 2. Environment Variables for Development
-```bash
-# Not needed - defaults work for NixOS with local PostgreSQL
-# Just run: ENV=development ./bin/server
-```
-
-### 3. NixOS Deployment
-Add to configuration.nix:
-```nix
-let
-  goshop = builtins.getFlake "path:/home/rafa/Documents/code/go-shop";
-in {
-  imports = [ goshop.nixosModules.go-shop ];
-
-  services.go-shop = {
-    enable = true;
-    domain = "goshop.local";
-    port = 8081;
-  };
-}
-```
-Then run: `sudo nixos-rebuild switch`
-
-### 4. Testing Camera/Barcode Scanner
-Camera requires HTTPS. For local testing:
-- Use `localhost` (browsers allow camera on localhost)
-- Or configure ACME in the NixOS module for real HTTPS
-
-## Completing the Prototype
-
-### Phase 1: Get It Running
-1. Generate templ files: `templ generate`
-2. Build: `go build -o bin/server ./cmd/server`
-3. Set up database (see above)
-4. Run: `ENV=development ./bin/server`
-5. Open http://localhost:8080
-6. Should redirect to `/setup` for first admin creation
-
-### Phase 2: Verify Core Features
-Test each route manually:
-
-**Customer App (mobile-first)**
-- `/` - Home/Scan page
-- `/promos` - Items on sale
-- `/map` - Store map
-- `/cart` - Shopping cart
-- `/account` - User profile
-
-**Admin Portal**
-- `/admin` - Dashboard
-- `/admin/inventory` - Item management
-- `/admin/promos` - Toggle sales
-- `/admin/map` - Edit store layout
-- `/admin/recipes` - Create recipes
-- `/admin/users` - User management
-- `/admin/preview` - Device preview
-
-### Phase 3: Fix Issues
-Common issues to watch for:
-1. **Template errors**: Check templ syntax, regenerate with `templ generate`
-2. **Database errors**: Check schema matches models in `internal/models/types.go`
-3. **404s**: Check route definitions in `internal/router/router.go`
-4. **HTMX not working**: Check `hx-` attributes and partial templates
-
-### Phase 4: Compare with Original
-Reference app: `../scan-containers`
-- Compare features side-by-side
-- Ensure data models match
-- Match the UI/UX patterns
-
-## Architecture Decisions
-
-| Component | Choice | Reason |
-|-----------|--------|--------|
-| Language | Go | Compiled, simple, great Nix support |
-| Templates | templ | Type-safe JSX-like, compiles to Go |
-| Interactivity | HTMX | Server-side rendering, minimal JS |
-| Router | chi | Lightweight, good middleware |
-| Database | PostgreSQL | Robust, NixOS native support |
-| Auth | Sessions in DB | Simple, no JWT complexity |
-
-## API Patterns
-
-### Page Handlers (return full HTML)
-```go
-func (h *Handler) SomePage(w http.ResponseWriter, r *http.Request) {
-    data := h.service.GetData(r.Context())
-    templates.SomePage(data).Render(r.Context(), w)
-}
-```
-
-### HTMX Partials (return HTML fragments)
-```go
-func (h *Handler) SomePartial(w http.ResponseWriter, r *http.Request) {
-    data := h.service.GetData(r.Context())
-    templates.SomePartial(data).Render(r.Context(), w)
-}
-```
-
-### API Handlers (return JSON)
-```go
-func (h *Handler) SomeAPI(w http.ResponseWriter, r *http.Request) {
-    data := h.service.GetData(r.Context())
-    w.Header().Set("Content-Type", "application/json")
-    json.NewEncoder(w).Encode(data)
-}
-```
-
-## Debugging Tips
-
-1. **Check generated files**: Look at `*_templ.go` files after `templ generate`
-2. **Database queries**: Add logging in `internal/db/db.go`
-3. **Route matching**: chi has good debug logging, enable it in router
-4. **HTMX debugging**: Browser dev tools Network tab shows all requests
-
-## Reference Implementation
-
-The original React Native app is at `../scan-containers`. Key files:
-- `apps/expo/` - Mobile app (React Native)
-- `apps/admin/` - Admin portal (React)
-- `packages/api/` - Backend API (Node.js)
-- `packages/db/` - Database schema (Drizzle)
+- `docs/plans/README.md` — rules used for plans 00–08. Rules about
+  `RequireUser` and per-user carts/wishlists/receipts are obsolete: customer
+  login was removed in b045517 and guest state is browser-local.
+- `docs/plans/STATUS.md` — implementation history and manual verification.
+- Original React Native app: `../Scan-Expo`.
