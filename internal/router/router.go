@@ -3,6 +3,7 @@ package router
 import (
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -10,6 +11,29 @@ import (
 	"github.com/rafa/go-shop/internal/handlers"
 	"github.com/rafa/go-shop/internal/reqinfo"
 )
+
+// noDirListing hides directories from the static file server so /static/ and
+// /static/css/ return 404 instead of a file listing.
+type noDirListing struct {
+	fs http.FileSystem
+}
+
+func (n noDirListing) Open(name string) (http.File, error) {
+	f, err := n.fs.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	info, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	if info.IsDir() {
+		f.Close()
+		return nil, os.ErrNotExist
+	}
+	return f, nil
+}
 
 // noCache makes browsers revalidate HTML and static assets on every load, so a
 // rebuilt container never keeps serving stale JS/CSS from cache.
@@ -80,7 +104,7 @@ func New(h *handlers.Handlers) http.Handler {
 	r.Use(h.Auth.SessionMiddleware)
 
 	// Static files
-	fileServer := http.FileServer(http.Dir(h.Config.StaticDir))
+	fileServer := http.FileServer(noDirListing{http.Dir(h.Config.StaticDir)})
 	r.Handle("/static/*", http.StripPrefix("/static/", fileServer))
 
 	// Setup routes (only if not configured)

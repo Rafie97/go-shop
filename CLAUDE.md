@@ -195,7 +195,8 @@ There are no automated tests yet. Manual checks are tracked in
       constraint. Normalise empty strings to NULL.
 - [ ] **P2** `ItemsService.Search` does not escape LIKE wildcards (map search
       does).
-- [ ] **P2** Sessions are never pruned (`SessionManager.Cleanup` unused).
+- [x] **P2** Expired sessions are pruned at startup and daily; static
+      directories return 404 instead of a file listing.
 - [ ] **P2** Schema drift: `users.role` CHECK exists only in `db/schema.sql`;
       `cart_items`, `wishlists`, `wishlist_items`, `receipts`, `receipt_items`
       tables are unused since guest mode.
