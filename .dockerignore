@@ -1,9 +1,13 @@
 bin/
 tmp/
 .git/
+.env
 *.md
 flake.nix
 flake.lock
 nix/
+docker/
+docs/
+scripts/
 result
-*_templ.go
+templates/**/*_templ.go

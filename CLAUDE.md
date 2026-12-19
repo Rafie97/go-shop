@@ -198,8 +198,17 @@ There is no sqlc (it was removed; services write SQL by hand).
 ## Deployment model
 
 - One process, one listener serves the customer app and `/admin` to the LAN.
-- **Container**: `Dockerfile` (Alpine, `CGO_ENABLED=0`) + `docker-compose.yml`
-  (app + postgres). `Dockerfile.nix` builds the flake package inside Nix.
+- **Container**: `Dockerfile` (Alpine, `CGO_ENABLED=0`, pinned templ, runs
+  as non-root `goshop`, `HEALTHCHECK` on `/api/health`) +
+  `docker-compose.yml` (development: app on `:8080` over plain HTTP,
+  Postgres published on `127.0.0.1:5432` only). Production TLS:
+  `docker-compose.tls.yml` override + `.env` (from `.env.example`) adds Caddy
+  (`docker/caddy/`, built with a caddy-dns module, default Cloudflare) on
+  80/443 with an ACME DNS-01 certificate, removes the app's and Postgres'
+  host ports, gives Caddy the fixed address `172.30.0.10` and sets
+  `TRUSTED_PROXIES=172.30.0.10/32`, `PUBLIC_URL=https://$SHOP_DOMAIN` and the
+  database password from `.env`. `Dockerfile.nix` builds the flake package
+  with Nix and copies the static binary into the same Alpine runtime.
   - Docker Desktop (Windows/macOS) NAT does not preserve client addresses: the
     app container's logs show the Docker gateway (for example `172.19.0.1`)
     for every request, so every LAN client shares one IP-based rate limit and

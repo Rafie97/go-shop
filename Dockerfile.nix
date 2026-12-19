@@ -1,5 +1,6 @@
-# Nix-based Dockerfile for go-shop
-# Uses the Nix package manager to build the app exactly as the flake defines it.
+# Nix-based image: builds the package exactly as flake.nix defines it, then
+# copies the static binary and assets into a small Alpine runtime (the Nix
+# build is CGO_ENABLED=0, so nothing from /nix/store is needed at runtime).
 #
 # Usage:
 #   docker build -f Dockerfile.nix -t go-shop-nix .
@@ -8,41 +9,34 @@
 # ---- Build Stage: Nix builds the package ----
 FROM nixos/nix:2.24.11 AS builder
 
-# Enable flakes
 RUN echo "experimental-features = nix-command flakes" >> /etc/nix/nix.conf
 
 WORKDIR /app
-
-# Copy flake files first for better layer caching
-COPY flake.nix flake.lock* ./
-
-# Copy entire source (nix needs it all for the build)
 COPY . .
 
-# Build the go-shop package using the flake
-# --no-link avoids symlinks, --print-out-paths gives us the store path
-RUN nix build .#go-shop --no-link --print-out-paths > /tmp/store-path
+RUN nix build .#go-shop --no-link --print-out-paths > /tmp/store-path \
+    && mkdir -p /out \
+    && cp "$(cat /tmp/store-path)/bin/server" /out/server \
+    && cp -r "$(cat /tmp/store-path)/share/go-shop/static" /out/static
 
-# Copy the built result to a known location
-RUN cp -rL "$(cat /tmp/store-path)" /tmp/go-shop-out
+# ---- Runtime Stage ----
+FROM alpine:3.20
 
-# ---- Runtime Stage: Minimal image with just the build output ----
-FROM nixos/nix:2.24.11 AS runtime
+RUN apk add --no-cache ca-certificates tzdata \
+    && addgroup -S -g 10001 goshop \
+    && adduser -S -D -H -u 10001 -G goshop goshop
 
-RUN echo "experimental-features = nix-command flakes" >> /etc/nix/nix.conf
+WORKDIR /app
+COPY --from=builder /out/server ./server
+COPY --from=builder /out/static ./static
 
-# Copy the built package from the builder
-COPY --from=builder /tmp/go-shop-out /app
+USER goshop
 
 EXPOSE 8080
+ENV LISTEN_ADDR=":8080" \
+    STATIC_DIR="/app/static"
 
-ENV LISTEN_ADDR=":8080"
-ENV ENV="development"
-ENV STATIC_DIR="/app/share/go-shop/static"
-ENV DATA_DIR="/var/lib/go-shop"
+HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
+    CMD wget -q -O /dev/null http://127.0.0.1:8080/api/health || exit 1
 
-RUN mkdir -p /var/lib/go-shop
-
-WORKDIR /app/share/go-shop
-
-ENTRYPOINT ["/app/bin/server"]
+ENTRYPOINT ["./server"]

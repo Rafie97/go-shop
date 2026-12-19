@@ -1,0 +1,22 @@
+# HTTPS for the shop with a certificate from ACME DNS-01.
+# Default provider: Cloudflare (CF_API_TOKEN with Zone:DNS:Edit on the zone).
+# For another provider, build Caddy with its module (CADDY_DNS_MODULE in .env)
+# and replace the `dns` line with that module's syntax.
+{
+	email {$ACME_EMAIL}
+}
+
+{$SHOP_DOMAIN} {
+	tls {
+		dns cloudflare {env.CF_API_TOKEN}
+	}
+
+	# Caddy sets X-Forwarded-For/-Proto/-Host itself and ignores the ones
+	# clients send; the app trusts them only from this container's address.
+	reverse_proxy app:8080
+
+	# Same 1 MiB body cap as the app.
+	request_body {
+		max_size 1MB
+	}
+}
