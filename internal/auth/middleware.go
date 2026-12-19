@@ -66,6 +66,23 @@ func (m *Middleware) RequireAdmin(next http.Handler) http.Handler {
 	})
 }
 
+// RequireAdminRole allows only full admins (not managers). Used for user and
+// role management.
+func (m *Middleware) RequireAdminRole(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		session := GetSession(r.Context())
+		if session == nil {
+			http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+			return
+		}
+		if session.Role != "admin" {
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // GetSession retrieves the session from context
 func GetSession(ctx context.Context) *SessionData {
 	session, _ := ctx.Value(SessionContextKey).(*SessionData)

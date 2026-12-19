@@ -39,8 +39,10 @@ in the same commit. `docs/plans/STATUS.md` is history, not current truth.
   Clearing site data erases everything; nothing syncs between devices.
 - **Admin portal** (`/admin/*`): username + password (bcrypt cost 12), session
   token in Postgres, cookie `session` (HttpOnly, SameSite=Lax). Roles `admin`
-  and `manager` pass `RequireAdmin`. Pages: dashboard, inventory, promos,
-  store map editor, recipes, users, device preview.
+  and `manager` pass `RequireAdmin`; user and role management is admin-only
+  (`RequireAdminRole`). The last admin cannot be demoted, and a role change
+  ends that user's sessions. Pages: dashboard, inventory, promos, store map
+  editor, recipes, users, device preview.
 - **First run**: requests are redirected to `/setup`, which creates the first
   admin. `POST /setup/admin` requires the one-time setup code printed in the
   server log at startup, is rejected once an admin exists, and serialises

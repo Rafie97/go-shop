@@ -2,6 +2,7 @@ package admin
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -425,6 +426,10 @@ func (h *Handler) UserRole(w http.ResponseWriter, r *http.Request) {
 
 	user, err := h.Services.Users.UpdateRole(r.Context(), id, role)
 	if err != nil {
+		if errors.Is(err, services.ErrLastAdmin) {
+			http.Error(w, "Cannot demote the last admin", http.StatusConflict)
+			return
+		}
 		http.Error(w, "Failed to update role", http.StatusInternalServerError)
 		return
 	}

@@ -2,10 +2,17 @@ package services
 
 import (
 	"context"
+	"errors"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/rafa/go-shop/internal/models"
+)
+
+var (
+	ErrLastAdmin    = errors.New("cannot remove the last admin")
+	ErrUserNotFound = errors.New("user not found")
 )
 
 type UsersService struct {
@@ -56,9 +63,40 @@ func (s *UsersService) GetByID(ctx context.Context, id uuid.UUID) (*models.User,
 	return &user, nil
 }
 
+// UpdateRole changes a user's role. It is serialised with an advisory lock and
+// refuses to remove the last admin; a role change also ends that user's
+// sessions so the new role takes effect on the next login.
 func (s *UsersService) UpdateRole(ctx context.Context, id uuid.UUID, role string) (*models.User, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('go-shop-admins'))`); err != nil {
+		return nil, err
+	}
+
+	var currentRole string
+	if err := tx.QueryRow(ctx, `SELECT role FROM users WHERE id = $1 FOR UPDATE`, id).Scan(&currentRole); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrUserNotFound
+		}
+		return nil, err
+	}
+
+	if currentRole == "admin" && role != "admin" {
+		var admins int
+		if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE role = 'admin'`).Scan(&admins); err != nil {
+			return nil, err
+		}
+		if admins <= 1 {
+			return nil, ErrLastAdmin
+		}
+	}
+
 	var user models.User
-	err := s.pool.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		UPDATE users SET role = $2, updated_at = NOW() WHERE id = $1
 		RETURNING id, username, COALESCE(email, ''), COALESCE(name, ''), role, created_at, updated_at
 	`, id, role).Scan(
@@ -66,6 +104,16 @@ func (s *UsersService) UpdateRole(ctx context.Context, id uuid.UUID, role string
 		&user.CreatedAt, &user.UpdatedAt,
 	)
 	if err != nil {
+		return nil, err
+	}
+
+	if currentRole != role {
+		if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE user_id = $1`, id); err != nil {
+			return nil, err
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
 	return &user, nil
