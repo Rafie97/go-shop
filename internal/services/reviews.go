@@ -56,9 +56,9 @@ func (s *ReviewsService) ForItem(ctx context.Context, itemID, mineID uuid.UUID) 
 		SELECT r.id, r.item_id, r.reviewer_id, COALESCE(r.reviewer_name, ''),
 		       COALESCE(r.review_text, ''), COALESCE(r.rating, 0), r.approved, r.created_at, r.updated_at
 		FROM reviews r
-		WHERE r.item_id = $1 AND r.approved
+		WHERE r.item_id = $1 AND (r.approved OR r.reviewer_id = $2)
 		ORDER BY r.created_at DESC
-	`, itemID)
+	`, itemID, mineID)
 	if err != nil {
 		return nil, err
 	}
@@ -80,10 +80,14 @@ func (s *ReviewsService) ForItem(ctx context.Context, itemID, mineID uuid.UUID) 
 		if reviewerID.Valid {
 			review.ReviewerID = reviewerID.UUID
 		}
-		summary.Reviews = append(summary.Reviews, review)
-		if review.Rating > 0 {
-			ratingSum += review.Rating
-			ratingCount++
+		// Pending reviews are visible only to their author and never count
+		// towards the public list or average.
+		if review.Approved {
+			summary.Reviews = append(summary.Reviews, review)
+			if review.Rating > 0 {
+				ratingSum += review.Rating
+				ratingCount++
+			}
 		}
 		if mineID != uuid.Nil && review.ReviewerID == mineID {
 			mine := review

@@ -1500,6 +1500,13 @@ img {
   border-bottom: none;
 }
 
+.review-pending {
+  border: 1px dashed var(--warning);
+  border-radius: var(--radius);
+  padding: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
 .review-header {
   display: flex;
   flex-wrap: wrap;

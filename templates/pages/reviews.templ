@@ -17,6 +17,25 @@ templ ReviewsSection(itemID string, summary *services.ReviewSummary, formError s
 			<p class="reviews-summary">{ fmt.Sprintf("%.1f / 5 (%d)", summary.Average, summary.Count) }</p>
 		}
 
+		if summary != nil && summary.Mine != nil && !summary.Mine.Approved {
+			<div class="review review-pending">
+				<div class="review-header">
+					<span class="review-author">
+						if summary.Mine.ReviewerName != "" {
+							{ summary.Mine.ReviewerName }
+						} else {
+							Anonymous
+						}
+					</span>
+					<span class="review-rating">{ strings.Repeat("★", summary.Mine.Rating) }</span>
+					<span class="badge badge-warning">WAITING FOR APPROVAL</span>
+				</div>
+				if summary.Mine.ReviewText != "" {
+					<p class="review-text">{ summary.Mine.ReviewText }</p>
+				}
+			</div>
+		}
+
 		if summary != nil && len(summary.Reviews) > 0 {
 			<ul class="review-list">
 				for _, review := range summary.Reviews {
