@@ -19,6 +19,42 @@ changes it.
 
 @.claude/skills/writing-clearly-and-concisely/SKILL.md
 
+## What Go Shop is
+
+These are decisions, not suggestions. If a task seems to need breaking one,
+stop and ask. Items marked *planned* are decided but not built; the plan has the
+details. Remove the mark when the feature lands.
+
+1. **Open source software that each store runs for itself.** The project
+   operates no servers, holds no accounts and collects no data. Nothing may
+   depend on a service run by the project.
+2. **Made for a store owner, not an engineer.** Installing takes one command
+   (*planned*, plan 09). After that the owner works in the admin app and needs
+   the server only to install, to restore a backup or to recover a lost owner
+   login (*planned*, plan 10).
+3. **Strangers share the network.** Every request from a phone is untrusted,
+   and the store is never reachable from the internet. Details are in the next
+   section.
+4. **Shoppers are guests.** They have no accounts, and their cart, lists and
+   receipts stay on their phone.
+5. **The server decides.** Prices, totals, permissions, and whether an order is
+   paid or refunded are always checked on the server.
+6. **Paying at the till always works.** Bitcoin is optional, and any failure in
+   it sends the shopper to the till.
+7. **Go Shop never runs a wallet** (*planned*, plan 09). Owners bring their
+   own. The shop knows only the main wallet's address and can never spend from
+   it. Refunds come from a second, small wallet with a balance cap.
+8. **One owner, then roles** (*planned*, plan 10). The owner alone creates roles
+   and changes permissions. Everyone else has fewer permissions than the owner,
+   and nobody can raise their own.
+9. **A stolen password is not enough** to redirect sales, change permissions or
+   copy the database (*planned*, plan 10). Those need the owner's authenticator
+   code. The most a stolen staff password can spend is the daily refund limit.
+10. **Few moving parts.** Prefer a little code here to another service or
+    library. The app never gets control of Docker or the host.
+11. **Mobile first.** Pages grow and shrink smoothly from a small phone to a
+    desktop, with sizes set by the CSS variables.
+
 ## Scope and threat model
 
 - Production runs in a store on the store's LAN (a host near the router/WAN
@@ -361,6 +397,8 @@ non-root Docker image with HEALTHCHECK and a Caddy TLS override, README and
 
 Still open:
 
+- [ ] **P1** The public repo has no `LICENSE` file, so nobody else has clear
+      permission to use the code. The maintainer must choose one.
 - [ ] **P2** Schema drift: `users.role` CHECK exists only in `db/schema.sql`;
       `cart_items`, `wishlists`, `wishlist_items`, `receipts`, `receipt_items`
       tables are unused since guest mode.
@@ -371,6 +409,9 @@ Still open:
 ## Reference
 
 - `docs/DEPLOYMENT.md` — deploying on a store LAN (NixOS or Docker + Caddy).
+- `docs/plans/09-bitcoin-payments.md` and
+  `docs/plans/10-owner-and-permissions.md` — drafts of the next work. The run
+  order is in `docs/plans/README.md`.
 - `docs/plans/README.md` — rules used for plans 00–08. Rules about
   `RequireUser` and per-user carts/wishlists/receipts are obsolete: customer
   login was removed in b045517 and guest state is browser-local.

@@ -35,6 +35,38 @@ plan** so the context stays small, with this prompt:
 After a plan passes Verify, commit it (one commit per plan) before starting
 the next.
 
+## Running plans 09 and 10
+
+Run one phase per Cline task, in this order, and commit each one separately:
+
+| Step | Phase | What it adds |
+|---|---|---|
+| 1 | Plan 10, phase 1 | Owner, roles and permissions |
+| 2 | Plan 10, phase 2 | Authenticator codes |
+| 3 | Plan 09, phase 1 | Invoices and payments |
+| 4 | Plan 09, phase 2 | Bitcoin screens |
+| 5 | Plan 09, phase 3 | Refunds in cash or by the owner |
+| 6 | Plan 09, phase 4 | Refund wallet |
+| 7 | Plan 09, phase 5, with plan 10, phase 3 | Installer, backups and updates |
+| 8 | `CLAUDE.md` check, below | One accurate guide |
+
+Use this prompt, with the plan and phase filled in:
+
+> Read `CLAUDE.md`, then read all of `docs/plans/NN-name.md`. Implement only
+> phase N. Work through its steps in order. Add the tests from its Verify
+> section that apply to this phase, run every command there, and fix any
+> failures. Update `CLAUDE.md` as the plan describes, in the same commit. If a
+> step is unclear, or breaks a decision in "What Go Shop is", stop and ask.
+
+Have each phase reviewed before starting the next. For these two plans, follow
+`CLAUDE.md` where it disagrees with the rules below: the rules about logged-in
+shoppers are out of date, and `make generate` replaces `templ generate`.
+
+**The `CLAUDE.md` check (step 8).** Read the whole file against the code. Fix or
+remove anything that is no longer true, remove the *planned* marks, and merge
+repeated rules. Keep "What Go Shop is" at the top, and move long details to
+`docs/` with a link, so the file stays short enough to read in every task.
+
 ## Rules for every plan
 
 1. **Never edit `*_templ.go` files.** They are generated. Edit the `.templ`

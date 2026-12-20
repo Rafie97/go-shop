@@ -306,10 +306,23 @@ After this phase an owner can take bitcoin.
 ### Documents, in every phase
 
 Update `CLAUDE.md`, `README.md` and `docs/DEPLOYMENT.md` in the same commit.
+In `CLAUDE.md`, say only what the code now does:
+
+- **Phase 1:** the `payments` table, the proof rule (no matching secret, no
+  Paid), the limits, and the rules for calling outside URLs. Every later feature
+  that calls an outside URL must use the same checked client.
+- **Phase 2:** how the address is set, tested and changed. Replace "The app
+  takes no payment" and "Not paid, pay at the till" in the Orders section.
+- **Phase 3:** the refund steps, limits and proof.
+- **Phase 4:** the refund wallet, its balance cap and the rule never to pay again
+  while a result is unknown. Change the Go version.
+- **Phase 5:** the install, update and recovery commands.
+- Remove the matching *planned* marks from "What Go Shop is".
+
 By the end of phase 5, the README opens with the three install commands. Add an
 owner's guide in plain words, with pictures: install, choose a wallet, set the
-address, connect a refund wallet, take a payment, refund a shopper, change the address, update, and
-restore on a new server.
+address, connect a refund wallet, take a payment, refund a shopper, change the
+address, update, and restore on a new server.
 
 ## Verify
 

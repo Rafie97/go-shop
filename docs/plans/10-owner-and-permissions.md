@@ -7,8 +7,8 @@ depends on it.
 
 - The owner runs the store from the admin app and rarely needs the server.
 - Each staff member can do their job and nothing more.
-- A stolen password alone cannot move money, change permissions or copy the
-  database.
+- A stolen password alone cannot redirect sales, change permissions or copy the
+  database. The most it can spend is the shop's daily refund limit.
 
 ## Today
 
@@ -154,6 +154,22 @@ Build this with the installer (plan 09, phase 5).
    before each update, and go back to the old version if the new one does not
    report healthy.
 3. NixOS stores update through their flake, so hide the update button there.
+
+### `CLAUDE.md`, in every phase
+
+Update it in the same commit, and say only what the code now does:
+
+- **Phase 1:** replace the role descriptions with the permission list, the
+  three starting roles, the owner-only actions and "Who can manage whom". Add a
+  rule that every new admin route names one permission, and that new
+  permissions start switched off for existing roles. Remove the `users.role`
+  entry from "Known gaps".
+- **Phase 2:** list the actions that need a code. Add a rule that any new
+  action touching money, permissions or backups uses the "confirm it's you"
+  step.
+- **Phase 3:** describe the helper, the two requests it accepts, and the rule
+  that the app never controls Docker.
+- Remove the matching *planned* marks from "What Go Shop is".
 
 ## Verify
 
