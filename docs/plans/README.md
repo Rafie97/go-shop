@@ -18,6 +18,7 @@ earlier ones. Do not start a plan until the previous one passes its
 | 06 | [Checkout and receipts](06-checkout-and-receipts.md) | 03, 04 |
 | 07 | [Recipes on the Promo page](07-recipes-on-promo.md) | 03 |
 | 08 | [Map search](08-map-search.md) | 02, 03 |
+| 09 | [Bitcoin payments and one-command install](09-bitcoin-payments.md), draft | Orders (commit eb68ca5) |
 
 ## How to run a plan in Cline
 

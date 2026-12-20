@@ -9,6 +9,16 @@ router / WAN edge.
 Keep this file current: when behavior, config, or deployment changes, update it
 in the same commit. `docs/plans/STATUS.md` is history, not current truth.
 
+## Writing (required)
+
+Apply the writing skill below to everything you write in this repo: chat
+replies, docs, commit messages, pull requests, code comments and text in the
+app. Check the draft against the rules before you send or save it. Quoted text,
+code and command output stay exact. Leave existing text alone unless the task
+changes it.
+
+@.claude/skills/writing-clearly-and-concisely/SKILL.md
+
 ## Scope and threat model
 
 - Production runs in a store on the store's LAN (a host near the router/WAN
