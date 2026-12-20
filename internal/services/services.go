@@ -9,6 +9,8 @@ type Services struct {
 	Cart     *CartService
 	StoreMap *StoreMapService
 	Users    *UsersService
+	Roles    *RolesService
+	Activity *ActivityService
 	Recipes  *RecipesService
 	Reviews  *ReviewsService
 	Receipts *ReceiptsService
@@ -22,6 +24,8 @@ func New(pool *pgxpool.Pool) *Services {
 		Cart:     NewCartService(),
 		StoreMap: NewStoreMapService(pool),
 		Users:    NewUsersService(pool),
+		Roles:    NewRolesService(pool),
+		Activity: NewActivityService(pool),
 		Recipes:  NewRecipesService(pool),
 		Reviews:  NewReviewsService(pool),
 		Receipts: NewReceiptsService(),

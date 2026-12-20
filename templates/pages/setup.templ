@@ -11,7 +11,7 @@ templ Setup(step int, errorMsg string) {
 			<div class="setup-card">
 				<div class="setup-steps">
 					@setupStepIndicator(1, "Welcome", step)
-					@setupStepIndicator(2, "Admin Account", step)
+					@setupStepIndicator(2, "Owner Account", step)
 					@setupStepIndicator(3, "Complete", step)
 				</div>
 
@@ -75,8 +75,8 @@ templ SetupWelcome() {
 
 templ SetupAdminForm(errorMsg string) {
 	<div class="setup-admin">
-		<h2>Create Admin Account</h2>
-		<p>Enter the one-time setup code printed in the server log, then create the main administrator account.</p>
+		<h2>Create Owner Account</h2>
+		<p>Enter the one-time setup code printed in the server log, then create the store owner account.</p>
 
 		if errorMsg != "" {
 			@components.Toast(errorMsg, "error")

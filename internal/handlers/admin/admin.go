@@ -43,11 +43,58 @@ func (h *Handler) getAdminUser(r *http.Request) *layouts.AdminUser {
 	if session == nil {
 		return &layouts.AdminUser{Name: "Guest", Role: "guest"}
 	}
-	return &layouts.AdminUser{
-		Name:     session.Name,
-		Username: session.Username,
-		Role:     session.Role,
+	perms := make(map[string]bool, len(session.Permissions))
+	for _, p := range session.Permissions {
+		perms[p] = true
 	}
+	return &layouts.AdminUser{
+		Name:        session.Name,
+		Username:    session.Username,
+		Role:        session.RoleName,
+		IsOwner:     session.IsOwner,
+		Permissions: perms,
+	}
+}
+
+// landingPath sends a signed-in user to the first page they may open.
+func landingPath(s *auth.SessionData) string {
+	switch {
+	case s.HasPermission(auth.PermItems):
+		return "/admin"
+	case s.HasPermission(auth.PermOrders):
+		return "/admin/orders"
+	case s.HasPermission(auth.PermReviews):
+		return "/admin/reviews"
+	case s.HasPermission(auth.PermManageStaff):
+		return "/admin/users"
+	case s.HasPermission(auth.PermActivityLog):
+		return "/admin/activity"
+	default:
+		return "/admin/password"
+	}
+}
+
+// logActivity appends an activity log entry for the signed-in user. A log
+// failure is written to the server log but does not undo the change.
+func (h *Handler) logActivity(r *http.Request, action, target, oldValue, newValue string) {
+	session := auth.GetSession(r.Context())
+	if session == nil {
+		return
+	}
+	if err := h.Services.Activity.Log(r.Context(), services.ActivityEntryInput{
+		ActorID:       session.UserID,
+		ActorUsername: session.Username,
+		Action:        action,
+		Target:        target,
+		OldValue:      oldValue,
+		NewValue:      newValue,
+	}); err != nil {
+		log.Printf("admin: logging %s: %v", action, err)
+	}
+}
+
+func formatPrice(p float64) string {
+	return fmt.Sprintf("$%.2f", p)
 }
 
 func (h *Handler) LoginPage(w http.ResponseWriter, r *http.Request) {
@@ -105,7 +152,7 @@ func (h *Handler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 	success = true
 
-	if session.Role != "admin" && session.Role != "manager" {
+	if !session.IsOwner && session.RoleName == "" {
 		h.Auth.Logout(r.Context(), session.Token)
 		admin.Login("Admin access required").Render(r.Context(), w)
 		return
@@ -131,7 +178,7 @@ func (h *Handler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 		http.SetCookie(w, c)
 	}
 
-	http.Redirect(w, r, "/admin", http.StatusSeeOther)
+	http.Redirect(w, r, landingPath(session), http.StatusSeeOther)
 }
 
 func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
@@ -169,7 +216,7 @@ func (h *Handler) Dashboard(w http.ResponseWriter, r *http.Request) {
 
 	user := h.getAdminUser(r)
 	if r.Header.Get("HX-Request") == "true" {
-		admin.DashboardContent(stats, user.Role).Render(ctx, w)
+		admin.DashboardContent(stats, user).Render(ctx, w)
 		return
 	}
 	admin.Dashboard(stats, user).Render(ctx, w)
@@ -226,14 +273,46 @@ func (h *Handler) InventoryEditForm(w http.ResponseWriter, r *http.Request) {
 // form keeps what staff typed (the generic htmx error handler would hide the
 // real reason).
 func toastNoSwap(w http.ResponseWriter, message string) {
+	w.Header().Set("HX-Reswap", "none")
+	w.WriteHeader(http.StatusOK)
+	showToastHeader(w, message, "error")
+}
+
+// showToastHeader asks the browser to show a toast through the HX-Trigger
+// showToast payload.
+func showToastHeader(w http.ResponseWriter, message, toastType string) {
 	payload, err := json.Marshal(map[string]any{
-		"showToast": map[string]string{"message": message, "type": "error"},
+		"showToast": map[string]string{"message": message, "type": toastType},
 	})
 	if err == nil {
 		w.Header().Set("HX-Trigger", string(payload))
 	}
-	w.Header().Set("HX-Reswap", "none")
-	w.WriteHeader(http.StatusOK)
+}
+
+// userErrorMessage turns service errors into messages staff can act on. It
+// returns "" for unexpected errors.
+func userErrorMessage(err error) string {
+	switch {
+	case errors.Is(err, services.ErrOwnerProtected):
+		return "The owner cannot be disabled, demoted or removed."
+	case errors.Is(err, services.ErrNotAllowed):
+		return "You can only manage staff with fewer permissions than you, using roles below yours."
+	case errors.Is(err, services.ErrForbidden):
+		return "You do not have permission to do that."
+	case errors.Is(err, services.ErrOwnerOnly):
+		return "Only the owner can do that."
+	case errors.Is(err, services.ErrRoleNotFound):
+		return "That role no longer exists."
+	case errors.Is(err, services.ErrRoleInUse):
+		return "That role is still held by a staff account."
+	case errors.Is(err, services.ErrRoleNameTaken):
+		return "A role with that name already exists."
+	case errors.Is(err, services.ErrRoleNameEmpty):
+		return "Enter a role name."
+	case errors.Is(err, services.ErrRoleNameLong):
+		return "The role name can be at most 255 characters."
+	}
+	return ""
 }
 
 // itemFormError validates the fields shared by create and update. Only
@@ -311,7 +390,7 @@ func (h *Handler) InventoryCreate(w http.ResponseWriter, r *http.Request) {
 	price, _ := strconv.ParseFloat(strings.TrimSpace(r.PostFormValue("price")), 64)
 	stock, _ := strconv.Atoi(strings.TrimSpace(r.PostFormValue("stock")))
 
-	_, err := h.Services.Items.Create(r.Context(), services.CreateItemInput{
+	item, err := h.Services.Items.Create(r.Context(), services.CreateItemInput{
 		Name:      r.PostFormValue("name"),
 		Barcode:   r.PostFormValue("barcode"),
 		Category:  r.PostFormValue("category"),
@@ -324,6 +403,7 @@ func (h *Handler) InventoryCreate(w http.ResponseWriter, r *http.Request) {
 		h.itemWriteFailed(w, err, "create")
 		return
 	}
+	h.logActivity(r, services.ActivityItemCreate, item.Name, "", formatPrice(item.Price))
 
 	// Return updated table rows
 	items, _ := h.Services.Items.GetAll(r.Context())
@@ -374,13 +454,27 @@ func (h *Handler) InventoryUpdate(w http.ResponseWriter, r *http.Request) {
 		input.Promo = &promo
 	}
 
-	if _, err = h.Services.Items.Update(r.Context(), id, input); err != nil {
+	oldItem, err := h.Services.Items.GetByID(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			http.Error(w, "Item not found", http.StatusNotFound)
+			return
+		}
+		http.Error(w, "Failed to load item", http.StatusInternalServerError)
+		return
+	}
+
+	updated, err := h.Services.Items.Update(r.Context(), id, input)
+	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			http.Error(w, "Item not found", http.StatusNotFound)
 			return
 		}
 		h.itemWriteFailed(w, err, "update")
 		return
+	}
+	if updated.Price != oldItem.Price {
+		h.logActivity(r, services.ActivityItemPrice, updated.Name, formatPrice(oldItem.Price), formatPrice(updated.Price))
 	}
 
 	items, _ := h.Services.Items.GetAll(r.Context())
@@ -557,21 +651,86 @@ func (h *Handler) Users(w http.ResponseWriter, r *http.Request) {
 		message = "Account disabled. That user's sessions were ended."
 	case "enabled":
 		message = "Account enabled."
+	case "transferred":
+		message = "Ownership transferred. You are now an admin."
 	}
 	h.renderUsersPage(w, r, message)
 }
 
-func (h *Handler) renderUsersPage(w http.ResponseWriter, r *http.Request, message string) {
-	users, err := h.Services.Users.GetAll(r.Context())
+// usersPageData builds the Users page view model. Buttons for actions the
+// signed-in user cannot perform are hidden here as well as refused by the
+// service.
+func (h *Handler) usersPageData(r *http.Request, message string) (admin.UsersPageData, error) {
+	ctx := r.Context()
+	users, err := h.Services.Users.GetAll(ctx)
 	if err != nil {
+		return admin.UsersPageData{}, err
+	}
+	roles, err := h.Services.Roles.List(ctx)
+	if err != nil {
+		return admin.UsersPageData{}, err
+	}
+
+	rolePerms := make(map[uuid.UUID][]string, len(roles))
+	for _, role := range roles {
+		rolePerms[role.ID] = role.Permissions
+	}
+
+	session := auth.GetSession(ctx)
+	var actorID uuid.UUID
+	var actorIsOwner bool
+	var actorPerms []string
+	if session != nil {
+		actorID = session.UserID
+		actorIsOwner = session.IsOwner
+		actorPerms = session.Permissions
+	}
+
+	assignable := services.AssignableRoles(actorIsOwner, actorPerms, roles)
+	rows := make([]admin.UserRowData, 0, len(users))
+	for _, user := range users {
+		rows = append(rows, admin.UserRowData{
+			User:            user,
+			CanManage:       services.CanManage(actorIsOwner, actorPerms, user.IsOwner, rolePerms[user.RoleID]),
+			AssignableRoles: assignable,
+			IsCurrent:       user.ID == actorID,
+		})
+	}
+	return admin.UsersPageData{
+		Rows:            rows,
+		Message:         message,
+		AssignableRoles: assignable,
+		CurrentUserID:   actorID,
+	}, nil
+}
+
+func (h *Handler) renderUsersPage(w http.ResponseWriter, r *http.Request, message string) {
+	data, err := h.usersPageData(r, message)
+	if err != nil {
+		log.Printf("admin: loading users page: %v", err)
 		http.Error(w, "Failed to load users", http.StatusInternalServerError)
 		return
 	}
 	if r.Header.Get("HX-Request") == "true" {
-		admin.UsersContent(users, message).Render(r.Context(), w)
+		admin.UsersContent(data).Render(r.Context(), w)
 		return
 	}
-	admin.Users(users, message, h.getAdminUser(r)).Render(r.Context(), w)
+	admin.Users(data, h.getAdminUser(r)).Render(r.Context(), w)
+}
+
+// findUserRow returns one row's view model, for re-rendering a row after an
+// action.
+func (h *Handler) findUserRow(r *http.Request, id uuid.UUID) (admin.UserRowData, error) {
+	data, err := h.usersPageData(r, "")
+	if err != nil {
+		return admin.UserRowData{}, err
+	}
+	for _, row := range data.Rows {
+		if row.User.ID == id {
+			return row, nil
+		}
+	}
+	return admin.UserRowData{}, services.ErrUserNotFound
 }
 
 func (h *Handler) UserRole(w http.ResponseWriter, r *http.Request) {
@@ -581,42 +740,49 @@ func (h *Handler) UserRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	role := r.URL.Query().Get("role")
-	if role != "user" && role != "manager" && role != "admin" {
+	roleID, err := uuid.Parse(r.URL.Query().Get("role_id"))
+	if err != nil {
 		http.Error(w, "Invalid role", http.StatusBadRequest)
 		return
 	}
 
-	user, err := h.Services.Users.UpdateRole(r.Context(), id, role)
-	if err != nil {
-		if errors.Is(err, services.ErrLastAdmin) {
+	session := auth.GetSession(r.Context())
+	if session == nil {
+		http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+		return
+	}
+
+	if _, err := h.Services.Users.UpdateRole(r.Context(), session.UserID, id, roleID); err != nil {
+		if errors.Is(err, services.ErrUserNotFound) {
+			http.Error(w, "User not found", http.StatusNotFound)
+			return
+		}
+		if msg := userErrorMessage(err); msg != "" {
 			// Re-render the unchanged row and show the real reason as a toast
 			// (the generic htmx error handler would hide it).
-			row, getErr := h.Services.Users.GetByID(r.Context(), id)
+			row, getErr := h.findUserRow(r, id)
 			if getErr != nil {
 				http.Error(w, "Failed to update role", http.StatusInternalServerError)
 				return
 			}
-			payload, marshalErr := json.Marshal(map[string]any{
-				"showToast": map[string]string{
-					"message": "Cannot demote the last admin — at least one admin must remain.",
-					"type":    "error",
-				},
-			})
-			if marshalErr == nil {
-				w.Header().Set("HX-Trigger", string(payload))
-			}
-			admin.UserRow(*row).Render(r.Context(), w)
+			showToastHeader(w, msg, "error")
+			admin.UserRow(row).Render(r.Context(), w)
 			return
 		}
+		log.Printf("admin: updating role: %v", err)
 		http.Error(w, "Failed to update role", http.StatusInternalServerError)
 		return
 	}
 
-	admin.UserRow(*user).Render(r.Context(), w)
+	row, err := h.findUserRow(r, id)
+	if err != nil {
+		http.Error(w, "Failed to load user", http.StatusInternalServerError)
+		return
+	}
+	admin.UserRow(row).Render(r.Context(), w)
 }
 
-// UserCreate adds a staff account (manager or admin) without signing it in.
+// UserCreate adds a staff account without signing it in.
 func (h *Handler) UserCreate(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "Invalid form", http.StatusBadRequest)
@@ -627,10 +793,7 @@ func (h *Handler) UserCreate(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimSpace(r.FormValue("name"))
 	email := strings.TrimSpace(r.FormValue("email"))
 	password := r.FormValue("password")
-	role := r.FormValue("role")
-	if role != "admin" && role != "manager" {
-		role = "manager"
-	}
+	roleID, _ := uuid.Parse(r.FormValue("role_id"))
 
 	if username == "" || len(username) > 100 {
 		h.renderUsersPage(w, r, "Enter a username (up to 100 characters).")
@@ -644,13 +807,22 @@ func (h *Handler) UserCreate(w http.ResponseWriter, r *http.Request) {
 		h.renderUsersPage(w, r, "Password must be at most 72 bytes.")
 		return
 	}
+	if roleID == uuid.Nil {
+		h.renderUsersPage(w, r, "Choose a role for the new staff account.")
+		return
+	}
+	session := auth.GetSession(r.Context())
+	if session == nil {
+		http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+		return
+	}
 
-	if _, err := h.Services.Users.CreateStaff(r.Context(), services.CreateStaffInput{
+	if _, err := h.Services.Users.CreateStaff(r.Context(), session.UserID, services.CreateStaffInput{
 		Username: username,
 		Email:    email,
 		Name:     name,
 		Password: password,
-		Role:     role,
+		RoleID:   roleID,
 	}); err != nil {
 		if errors.Is(err, auth.ErrPasswordTooLong) {
 			h.renderUsersPage(w, r, "Password must be at most 72 bytes.")
@@ -658,6 +830,10 @@ func (h *Handler) UserCreate(w http.ResponseWriter, r *http.Request) {
 		}
 		if errors.Is(err, services.ErrUserExists) {
 			h.renderUsersPage(w, r, "That username or email is already in use.")
+			return
+		}
+		if msg := userErrorMessage(err); msg != "" {
+			h.renderUsersPage(w, r, msg)
 			return
 		}
 		log.Printf("admin: creating staff account: %v", err)
@@ -691,13 +867,20 @@ func (h *Handler) UserResetPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.Services.Users.ResetPassword(r.Context(), id, password); err != nil {
+	if session := auth.GetSession(r.Context()); session == nil {
+		http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+		return
+	} else if err := h.Services.Users.ResetPassword(r.Context(), session.UserID, id, password); err != nil {
 		if errors.Is(err, auth.ErrPasswordTooLong) {
 			h.renderUsersPage(w, r, "Password must be at most 72 bytes.")
 			return
 		}
 		if errors.Is(err, services.ErrUserNotFound) {
 			http.Error(w, "User not found", http.StatusNotFound)
+			return
+		}
+		if msg := userErrorMessage(err); msg != "" {
+			h.renderUsersPage(w, r, msg)
 			return
 		}
 		log.Printf("admin: resetting password: %v", err)
@@ -715,13 +898,18 @@ func (h *Handler) setUserDisabled(w http.ResponseWriter, r *http.Request, disabl
 		return
 	}
 
-	if err := h.Services.Users.SetDisabled(r.Context(), id, disabled); err != nil {
-		if errors.Is(err, services.ErrLastAdmin) {
-			h.renderUsersPage(w, r, "Cannot disable the last admin.")
-			return
-		}
+	session := auth.GetSession(r.Context())
+	if session == nil {
+		http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+		return
+	}
+	if err := h.Services.Users.SetDisabled(r.Context(), session.UserID, id, disabled); err != nil {
 		if errors.Is(err, services.ErrUserNotFound) {
 			http.Error(w, "User not found", http.StatusNotFound)
+			return
+		}
+		if msg := userErrorMessage(err); msg != "" {
+			h.renderUsersPage(w, r, msg)
 			return
 		}
 		log.Printf("admin: changing account status: %v", err)

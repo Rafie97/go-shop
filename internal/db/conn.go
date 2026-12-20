@@ -47,13 +47,21 @@ func runMigrationStatements(pool *pgxpool.Pool) error {
 			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 			updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 		)`,
+		`CREATE TABLE IF NOT EXISTS roles (
+			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+			name VARCHAR(255) UNIQUE NOT NULL,
+			permissions TEXT[] NOT NULL DEFAULT '{}',
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		)`,
 		`CREATE TABLE IF NOT EXISTS users (
 			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 			email VARCHAR(255) UNIQUE,
 			username VARCHAR(255) UNIQUE NOT NULL,
 			password_hash VARCHAR(255) NOT NULL,
 			name VARCHAR(255),
-			role VARCHAR(50) NOT NULL DEFAULT 'user',
+			role_id UUID REFERENCES roles(id) ON DELETE RESTRICT,
+			is_owner BOOLEAN NOT NULL DEFAULT FALSE,
 			disabled BOOLEAN NOT NULL DEFAULT FALSE,
 			device_epoch INTEGER NOT NULL DEFAULT 0,
 			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -104,6 +112,17 @@ func runMigrationStatements(pool *pgxpool.Pool) error {
 			value TEXT,
 			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 			updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		)`,
+		// Append-only audit trail. The app never updates or deletes rows.
+		`CREATE TABLE IF NOT EXISTS activity_log (
+			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+			actor_id UUID,
+			actor_username TEXT NOT NULL,
+			action VARCHAR(100) NOT NULL,
+			target TEXT NOT NULL DEFAULT '',
+			old_value TEXT NOT NULL DEFAULT '',
+			new_value TEXT NOT NULL DEFAULT '',
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 		)`,
 		`CREATE TABLE IF NOT EXISTS price_history (
 			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -217,6 +236,41 @@ func runMigrationStatements(pool *pgxpool.Pool) error {
 		`UPDATE items SET barcode = NULLIF(btrim(barcode), '') WHERE barcode IS DISTINCT FROM NULLIF(btrim(barcode), '')`,
 		`UPDATE items SET category = NULLIF(btrim(category), '') WHERE category IS DISTINCT FROM NULLIF(btrim(category), '')`,
 		`UPDATE items SET image_link = NULLIF(btrim(image_link), '') WHERE image_link IS DISTINCT FROM NULLIF(btrim(image_link), '')`,
+		`CREATE INDEX IF NOT EXISTS idx_activity_log_created ON activity_log(created_at DESC)`,
+		// Roles and the single owner (plan 10). The three starting roles keep
+		// fixed IDs so setup and ownership transfer can find them after a
+		// rename. They are seeded once; the marker in app_settings keeps a
+		// restart from re-creating renamed or deleted roles.
+		`ALTER TABLE users ADD COLUMN IF NOT EXISTS role_id UUID REFERENCES roles(id) ON DELETE RESTRICT`,
+		`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_owner BOOLEAN NOT NULL DEFAULT FALSE`,
+		`DO $$
+		BEGIN
+			IF NOT EXISTS (SELECT 1 FROM app_settings WHERE key = 'roles_seeded') THEN
+				INSERT INTO roles (id, name, permissions) VALUES
+					('11111111-1111-4111-8111-111111111111', 'Cashier', ARRAY['orders']),
+					('22222222-2222-4222-8222-222222222222', 'Manager', ARRAY['orders', 'refund_within_limits', 'items', 'reviews']),
+					('33333333-3333-4333-8333-333333333333', 'Admin', ARRAY['orders', 'refund_within_limits', 'refund_above_limits', 'items', 'reviews', 'manage_staff', 'bitcoin_emergency', 'activity_log'])
+				ON CONFLICT DO NOTHING;
+				INSERT INTO app_settings (key, value) VALUES ('roles_seeded', '1')
+				ON CONFLICT (key) DO NOTHING;
+			END IF;
+		END $$`,
+		// Move old users.role values to the matching roles, then drop the
+		// column. Old 'user' accounts keep no role, so they get no permissions.
+		`DO $$
+		BEGIN
+			IF EXISTS (
+				SELECT 1 FROM information_schema.columns
+				WHERE table_schema = current_schema() AND table_name = 'users' AND column_name = 'role'
+			) THEN
+				UPDATE users SET role_id = '33333333-3333-4333-8333-333333333333'
+					WHERE role_id IS NULL AND role = 'admin';
+				UPDATE users SET role_id = '22222222-2222-4222-8222-222222222222'
+					WHERE role_id IS NULL AND role = 'manager';
+				ALTER TABLE users DROP COLUMN role;
+			END IF;
+		END $$`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_one_owner ON users(is_owner) WHERE is_owner`,
 	}
 
 	for _, stmt := range statements {

@@ -54,10 +54,10 @@ type RegisterInput struct {
 	Role     string
 }
 
-// CreateFirstAdmin creates the initial admin account. Concurrent setup
-// requests are serialised with an advisory transaction lock and the admin
+// CreateFirstAdmin creates the initial owner account. Concurrent setup
+// requests are serialised with an advisory transaction lock and the owner
 // count is re-checked inside the transaction, so only one request can win and
-// a second request is rejected with ErrSetupComplete once an admin exists.
+// a second request is rejected with ErrSetupComplete once an owner exists.
 func (a *Auth) CreateFirstAdmin(ctx context.Context, input RegisterInput) error {
 	hash, err := HashPassword(input.Password)
 	if err != nil {
@@ -74,18 +74,18 @@ func (a *Auth) CreateFirstAdmin(ctx context.Context, input RegisterInput) error 
 		return err
 	}
 
-	var admins int
-	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE role = 'admin'`).Scan(&admins); err != nil {
+	var owners int
+	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE is_owner`).Scan(&owners); err != nil {
 		return err
 	}
-	if admins > 0 {
+	if owners > 0 {
 		return ErrSetupComplete
 	}
 
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO users (username, email, password_hash, name, role)
-		VALUES ($1, NULLIF($2, ''), $3, $4, 'admin')
-	`, input.Username, input.Email, hash, input.Name); err != nil {
+		INSERT INTO users (username, email, password_hash, name, role_id, is_owner)
+		VALUES ($1, NULLIF($2, ''), $3, $4, (SELECT id FROM roles WHERE id = $5), TRUE)
+	`, input.Username, input.Email, hash, input.Name, RoleAdminID); err != nil {
 		return err
 	}
 
@@ -133,7 +133,7 @@ func (a *Auth) Logout(ctx context.Context, token string) error {
 
 func (a *Auth) IsSetupComplete(ctx context.Context) (bool, error) {
 	var count int
-	err := a.pool.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE role = 'admin'`).Scan(&count)
+	err := a.pool.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE is_owner`).Scan(&count)
 	if err != nil {
 		return false, err
 	}

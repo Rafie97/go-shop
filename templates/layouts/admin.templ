@@ -2,22 +2,18 @@ package layouts
 
 import "github.com/rafa/go-shop/templates/components"
 
-type AdminUser struct {
-	Name     string
-	Username string
-	Role     string
-}
+type AdminUser = components.AdminUser
 
 templ Admin(title string, activePage string, user *AdminUser) {
 	@BaseAdmin(title) {
 		<div class="admin-container">
-			@components.Sidebar(activePage, user.Name, user.Role)
+			@components.Sidebar(activePage, user)
 			<main class="admin-main">
 				<header class="admin-header">
 					<h1>{ title }</h1>
 					<div class="admin-user-info">
 						<span class="user-name">{ user.Name }</span>
-						<span class="user-role">{ user.Role }</span>
+						<span class="user-role">{ user.RoleLabel() }</span>
 						<a href="/admin/password" class="btn btn-ghost btn-sm">Change password</a>
 						<form action="/admin/logout" method="POST" class="logout-form">
 							<button type="submit" class="btn btn-ghost">Logout</button>

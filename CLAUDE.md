@@ -44,7 +44,7 @@ details. Remove the mark when the feature lands.
 7. **Go Shop never runs a wallet** (*planned*, plan 09). Owners bring their
    own. The shop knows only the main wallet's address and can never spend from
    it. Refunds come from a second, small wallet with a balance cap.
-8. **One owner, then roles** (*planned*, plan 10). The owner alone creates roles
+8. **One owner, then roles.** The owner alone creates roles
    and changes permissions. Everyone else has fewer permissions than the owner,
    and nobody can raise their own.
 9. **A stolen password is not enough** to redirect sales, change permissions or
@@ -63,9 +63,13 @@ details. Remove the mark when the feature lands.
 - The app is **never reachable from the internet**: no port forwarding. HTTPS
   is obtained with ACME DNS-01 (no HTTP-01), so the server needs no inbound
   public ports beyond the LAN.
-- Admin/staff accounts are the only authenticated users; only `admin` manages
-  users and roles. Admins can create staff, reset passwords and disable
-  accounts; staff change their own password.
+- Admin/staff accounts are the only authenticated users. A store has one
+  owner; everyone else holds a role made of permissions. Owner-only actions
+  (roles and permissions, bitcoin address and refund wallet, backups and
+  updates, transferring ownership) are checked with `users.is_owner`, never a
+  permission. Someone with `manage_staff` can create, reset, disable or move
+  only accounts whose role has strictly fewer permissions than their own.
+  Staff change their own password.
 - Guest identity: each browser gets a random guest ID in a server-signed
   `goshop_guest` cookie (HttpOnly, SameSite=Lax, Secure when `PUBLIC_URL` is
   https; signed with a key derived (`internal/keys`, purpose
@@ -137,15 +141,34 @@ details. Remove the mark when the feature lands.
   stores orders at checkout.
   Clearing site data erases everything; nothing syncs between devices.
 - **Admin portal** (`/admin/*`): username + password (bcrypt cost 12), session
-  token in Postgres, cookie `session` (HttpOnly, SameSite=Lax). Roles `admin`
-  and `manager` pass `RequireAdmin`; user and role management is admin-only
-  (`RequireAdminRole`). Admins create staff, reset passwords and disable
-  accounts; staff change their own password at `/admin/password`. A role
-  change, password change or disabling an account ends that user's sessions,
-  disabled accounts cannot log in, and the last enabled admin cannot be
-  demoted, disabled or removed (demoting it re-renders the row and shows the
-  real reason as a toast). Managers do not see the Users sidebar link or
-  dashboard card. Recipes (`/admin/recipes`): `GET /new`, `GET /{id}`
+  token in Postgres, cookie `session` (HttpOnly, SameSite=Lax). One owner
+  (`users.is_owner`) and roles listed in `roles` (`name`, `permissions`).
+  Starting roles: Cashier (`orders`), Manager (`orders`, `refund_within_limits`,
+  `items`, `reviews`) and Admin (every permission); an old `user` account has
+  no role and is refused at login. Permissions: `orders` (see, finish and cancel
+  orders), `refund_within_limits`, `refund_above_limits`, `items` (edit items,
+  prices, promos, recipes and the map), `reviews`, `manage_staff`,
+  `bitcoin_emergency` and `activity_log`. Stored permission names that are not
+  on the list are ignored. Every admin route names exactly one permission or
+  the owner check (`RequirePermission(name)` / `RequireOwner`); only the login
+  page, logout and the signed-in password page do not. The owner passes every
+  permission and alone can change roles, transfer ownership, change the bitcoin
+  address, refund wallet and limits, or back up and update the server. The
+  roles page (`/admin/roles`) has the permission checkboxes and the ownership
+  transfer with a confirmation step. "Who can manage whom": someone with
+  `manage_staff` can create, reset, disable or move only people whose role has
+  strictly fewer permissions than their own, and can give them only such roles;
+  the owner cannot be disabled, demoted, reset or deleted, and a role held by
+  anyone cannot be deleted. Transferring ownership makes the new person the
+  owner and the old owner an admin in one transaction. Roles and permissions
+  are read on every request, so a change applies on the next request; a role
+  change, password change or disabling an account still ends that user's
+  sessions, and disabled accounts cannot log in. Pages hide links and buttons
+  the signed-in user cannot use. Staff change their own password at
+  `/admin/password`. The activity log (`/admin/activity`, `activity_log` table)
+  is append-only: who, what, when and the old and new value for role,
+  permission, staff and price changes; it never stores secrets and the app has
+  no way to edit or delete entries. Recipes (`/admin/recipes`): `GET /new`, `GET /{id}`
   (editor in the side panel), `GET /search-items?q=` (non-recipe items,
   20 max, marks ingredients already in the form), `POST /` and `PUT /{id}`
   (name 1–255 chars, serves 1–100, optional http(s) image URL, up to 50
@@ -155,7 +178,8 @@ details. Remove the mark when the feature lands.
   limit; rejected with a clear message in setup and every account form);
   password inputs carry `autocomplete="new-password"` and the current/login
   password `autocomplete="current-password"`. Pages: dashboard, inventory,
-  promos, store map editor, recipes, users, reviews, device preview.
+  promos, store map editor, recipes, users, roles, reviews, activity, device
+  preview.
 - **Orders**: `POST /partials/cart/checkout` re-prices the cart and stores an
   unpaid order in `orders`/`order_items` (`services.OrdersService`), then
   returns the receipt the browser keeps. Names, prices and totals are copied
@@ -187,10 +211,13 @@ details. Remove the mark when the feature lands.
   the page loaded and only delete reviews that are still pending with that
   same `updated_at`; anything approved, edited or new since then is kept
   and counted in the result message.
-- **First run**: requests are redirected to `/setup`, which creates the first
-  admin. `POST /setup/admin` requires the one-time setup code printed in the
-  server log at startup, is rejected once an admin exists, and serialises
-  concurrent requests with a Postgres advisory lock.
+- **First run**: requests are redirected to `/setup`, which creates the owner
+  (in the Admin role). `POST /setup/admin` requires the one-time setup code
+  printed in the server log at startup, is rejected once an owner exists, and
+  serialises concurrent requests with a Postgres advisory lock. On startup an
+  upgraded store without an owner makes the oldest enabled admin the owner and
+  logs that. The three starting roles are seeded once (`roles_seeded` marker in
+  `app_settings`).
 - **JSON API**: `/api/health`, `/api/setup/status`,
   `/api/items/barcode/{barcode}`.
 - **Backend**: Go 1.23+ (chi, pgx/v5, templ, skip2/go-qrcode), PostgreSQL.
@@ -273,6 +300,10 @@ There is no sqlc (it was removed; services write SQL by hand).
     Build DOM text with `textContent`, never `innerHTML` with user data.
     Do not use HTMX `hx-on`, `hx-vals`/`hx-vars` or `js:` expressions either:
     htmx evaluates them with `eval`/`new Function`, which the CSP blocks.
+14. Every new admin route must name exactly one permission or the owner check
+    in `adminRoutes()` (`internal/router/router.go`); a test fails when a route
+    has none. New permissions start switched off for existing roles: add the
+    constant and checkbox, but do not add it to existing roles in a migration.
 
 ## Deployment model
 
@@ -399,9 +430,8 @@ Still open:
 
 - [ ] **P1** The public repo has no `LICENSE` file, so nobody else has clear
       permission to use the code. The maintainer must choose one.
-- [ ] **P2** Schema drift: `users.role` CHECK exists only in `db/schema.sql`;
-      `cart_items`, `wishlists`, `wishlist_items`, `receipts`, `receipt_items`
-      tables are unused since guest mode.
+- [ ] **P2** `cart_items`, `wishlists`, `wishlist_items`, `receipts`,
+      `receipt_items` tables are unused since guest mode.
 - [ ] Not verifiable without real hardware: a NixOS boot with ACME issuance,
       Docker image builds and Caddy issuance, the two-device client IP check,
       and camera scanning on phones.

@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	"github.com/rafa/go-shop/internal/auth"
 	"github.com/rafa/go-shop/internal/guestid"
 	"github.com/rafa/go-shop/internal/handlers"
 	"github.com/rafa/go-shop/internal/reqinfo"
@@ -107,6 +108,86 @@ func isAdminPath(path string) bool {
 		}
 	}
 	return false
+}
+
+// adminRoute is one protected admin route and the single check that guards it:
+// a permission name, or owner only. Patterns are relative to /admin.
+type adminRoute struct {
+	method  string
+	pattern string
+	perm    string
+	owner   bool
+	handler func(h *handlers.Handlers) http.HandlerFunc
+}
+
+// adminRoutes lists every protected admin route. Each one names exactly one
+// permission or the owner check, and a test fails when a route is missing from
+// this table. Login, logout and the signed-in password page are the only admin
+// routes outside it.
+func adminRoutes() []adminRoute {
+	return []adminRoute{
+		{"GET", "/", auth.PermItems, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.Dashboard }},
+		{"GET", "/dashboard", auth.PermItems, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.Dashboard }},
+
+		// Inventory
+		{"GET", "/inventory", auth.PermItems, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.Inventory }},
+		{"GET", "/inventory/search", auth.PermItems, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.InventorySearch }},
+		{"GET", "/inventory/new", auth.PermItems, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.InventoryNewForm }},
+		{"GET", "/inventory/{id}", auth.PermItems, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.InventoryEditForm }},
+		{"POST", "/inventory", auth.PermItems, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.InventoryCreate }},
+		{"PUT", "/inventory/{id}", auth.PermItems, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.InventoryUpdate }},
+		{"DELETE", "/inventory/{id}", auth.PermItems, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.InventoryDelete }},
+
+		// Promos
+		{"GET", "/promos", auth.PermItems, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.Promos }},
+		{"PATCH", "/promos/{id}", auth.PermItems, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.PromoToggle }},
+
+		// Map
+		{"GET", "/map", auth.PermItems, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.MapEditor }},
+		{"PUT", "/map", auth.PermItems, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.MapSave }},
+
+		// Recipes
+		{"GET", "/recipes", auth.PermItems, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.Recipes }},
+		{"GET", "/recipes/new", auth.PermItems, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.RecipeNewForm }},
+		{"GET", "/recipes/search-items", auth.PermItems, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.RecipeSearchItems }},
+		{"GET", "/recipes/{id}", auth.PermItems, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.RecipeEditForm }},
+		{"POST", "/recipes", auth.PermItems, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.RecipeCreate }},
+		{"PUT", "/recipes/{id}", auth.PermItems, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.RecipeUpdate }},
+
+		// Preview
+		{"GET", "/preview", auth.PermItems, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.Preview }},
+
+		// Customer orders
+		{"GET", "/orders", auth.PermOrders, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.Orders }},
+		{"GET", "/orders/{id}", auth.PermOrders, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.Order }},
+		{"POST", "/orders/{id}/done", auth.PermOrders, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.OrderDone }},
+		{"POST", "/orders/{id}/cancel", auth.PermOrders, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.OrderCancel }},
+
+		// Review moderation
+		{"GET", "/reviews", auth.PermReviews, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.Reviews }},
+		{"POST", "/reviews/{id}/approve", auth.PermReviews, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.ReviewApprove }},
+		{"POST", "/reviews/{id}/delete", auth.PermReviews, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.ReviewDelete }},
+		{"POST", "/reviews/delete-selected", auth.PermReviews, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.ReviewDeleteSelected }},
+		{"POST", "/reviews/delete-pending", auth.PermReviews, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.ReviewDeletePending }},
+
+		// Staff management
+		{"GET", "/users", auth.PermManageStaff, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.Users }},
+		{"POST", "/users", auth.PermManageStaff, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.UserCreate }},
+		{"PATCH", "/users/{id}/role", auth.PermManageStaff, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.UserRole }},
+		{"POST", "/users/{id}/password", auth.PermManageStaff, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.UserResetPassword }},
+		{"POST", "/users/{id}/disable", auth.PermManageStaff, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.UserDisable }},
+		{"POST", "/users/{id}/enable", auth.PermManageStaff, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.UserEnable }},
+
+		// Roles and ownership: owner only, never a permission.
+		{"GET", "/roles", "", true, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.Roles }},
+		{"POST", "/roles", "", true, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.RoleCreate }},
+		{"POST", "/roles/transfer", "", true, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.RoleTransfer }},
+		{"POST", "/roles/{id}", "", true, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.RoleUpdate }},
+		{"POST", "/roles/{id}/delete", "", true, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.RoleDelete }},
+
+		// Activity log
+		{"GET", "/activity", auth.PermActivityLog, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.Activity }},
+	}
 }
 
 func New(h *handlers.Handlers, guest *guestid.Signer) http.Handler {
@@ -239,76 +320,27 @@ func New(h *handlers.Handlers, guest *guestid.Signer) http.Handler {
 		r.With(h.PublicPosts.HTTP).Post("/receipts/detail", h.Partials.ReceiptDetailRender)
 	})
 
-	// Admin portal
+	// Admin portal. Login and logout are open; the password page needs only a
+	// session; every other route names one permission or the owner check.
 	r.Route("/admin", func(r chi.Router) {
 		r.Get("/login", h.Admin.LoginPage)
 		r.Post("/login", h.Admin.LoginSubmit)
 		r.Post("/logout", h.Admin.Logout)
 
-		// Protected admin routes
 		r.Group(func(r chi.Router) {
-			r.Use(h.Auth.RequireAdmin)
-
-			r.Get("/", h.Admin.Dashboard)
-			r.Get("/dashboard", h.Admin.Dashboard)
-
-			// Inventory
-			r.Get("/inventory", h.Admin.Inventory)
-			r.Get("/inventory/search", h.Admin.InventorySearch)
-			r.Get("/inventory/new", h.Admin.InventoryNewForm)
-			r.Get("/inventory/{id}", h.Admin.InventoryEditForm)
-			r.Post("/inventory", h.Admin.InventoryCreate)
-			r.Put("/inventory/{id}", h.Admin.InventoryUpdate)
-			r.Delete("/inventory/{id}", h.Admin.InventoryDelete)
-
-			// Promos
-			r.Get("/promos", h.Admin.Promos)
-			r.Patch("/promos/{id}", h.Admin.PromoToggle)
-
-			// Map
-			r.Get("/map", h.Admin.MapEditor)
-			r.Put("/map", h.Admin.MapSave)
-
-			// Recipes
-			r.Get("/recipes", h.Admin.Recipes)
-			r.Get("/recipes/new", h.Admin.RecipeNewForm)
-			r.Get("/recipes/search-items", h.Admin.RecipeSearchItems)
-			r.Get("/recipes/{id}", h.Admin.RecipeEditForm)
-			r.Post("/recipes", h.Admin.RecipeCreate)
-			r.Put("/recipes/{id}", h.Admin.RecipeUpdate)
-
-			// Preview
-			r.Get("/preview", h.Admin.Preview)
-
-			// Customer orders (admins and managers).
-			r.Get("/orders", h.Admin.Orders)
-			r.Get("/orders/{id}", h.Admin.Order)
-			r.Post("/orders/{id}/done", h.Admin.OrderDone)
-			r.Post("/orders/{id}/cancel", h.Admin.OrderCancel)
-
-			// Review moderation (admins and managers).
-			r.Get("/reviews", h.Admin.Reviews)
-			r.Post("/reviews/{id}/approve", h.Admin.ReviewApprove)
-			r.Post("/reviews/{id}/delete", h.Admin.ReviewDelete)
-			r.Post("/reviews/delete-selected", h.Admin.ReviewDeleteSelected)
-			r.Post("/reviews/delete-pending", h.Admin.ReviewDeletePending)
-
-			// Staff self-service (admins and managers).
+			r.Use(h.Auth.RequireSession)
 			r.Get("/password", h.Admin.PasswordPage)
 			r.Post("/password", h.Admin.PasswordChange)
-
-			// Users and roles are admin-only; managers keep everything above.
-			r.Group(func(r chi.Router) {
-				r.Use(h.Auth.RequireAdminRole)
-
-				r.Get("/users", h.Admin.Users)
-				r.Post("/users", h.Admin.UserCreate)
-				r.Patch("/users/{id}/role", h.Admin.UserRole)
-				r.Post("/users/{id}/password", h.Admin.UserResetPassword)
-				r.Post("/users/{id}/disable", h.Admin.UserDisable)
-				r.Post("/users/{id}/enable", h.Admin.UserEnable)
-			})
 		})
+
+		for _, rt := range adminRoutes() {
+			handler := rt.handler(h)
+			if rt.owner {
+				r.With(h.Auth.RequireOwner).Method(rt.method, rt.pattern, handler)
+				continue
+			}
+			r.With(h.Auth.RequirePermission(rt.perm)).Method(rt.method, rt.pattern, handler)
+		}
 	})
 
 	// JSON API

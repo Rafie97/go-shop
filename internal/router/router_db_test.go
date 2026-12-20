@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"context"
 	"log"
-	"os"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -93,8 +93,8 @@ func TestSetupFlowGuardsAdminCreation(t *testing.T) {
 		t.Fatalf("valid setup status=%d location=%q", rec.Code, rec.Header().Get("Location"))
 	}
 	users, _ = h.Services.Users.GetAll(ctx)
-	if len(users) != 1 || users[0].Role != "admin" {
-		t.Fatalf("users after setup = %+v", users)
+	if len(users) != 1 || !users[0].IsOwner || users[0].RoleName != auth.RoleAdmin {
+		t.Fatalf("users after setup = %+v, want one owner in the Admin role", users)
 	}
 
 	// Once an admin exists, POST /setup/admin is rejected even with the code.
@@ -325,7 +325,7 @@ func TestAccountFormsAndPasswordLimit(t *testing.T) {
 		"name":     {"New Staff"},
 		"email":    {""},
 		"password": {long},
-		"role":     {"manager"},
+		"role_id":  {auth.RoleManagerID.String()},
 	}
 	req := httptest.NewRequest(http.MethodPost, "/admin/users", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -348,34 +348,27 @@ func TestRolePermissionsThroughRouter(t *testing.T) {
 	if err := h.Auth.CreateFirstAdmin(ctx, auth.RegisterInput{Username: "admin", Password: "password123", Name: "Admin"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.Services.Users.CreateStaff(ctx, services.CreateStaffInput{
+	users, err := h.Services.Users.GetAll(ctx)
+	if err != nil || len(users) != 1 {
+		t.Fatalf("users = %v err=%v", users, err)
+	}
+	owner := users[0]
+
+	manager, err := h.Services.Users.CreateStaff(ctx, owner.ID, services.CreateStaffInput{
 		Username: "manager",
 		Password: "password123",
 		Name:     "Manager",
-		Role:     "manager",
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	users, err := h.Services.Users.GetAll(ctx)
+		RoleID:   auth.RoleManagerID,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var adminID, managerID uuid.UUID
-	for _, u := range users {
-		switch u.Username {
-		case "admin":
-			adminID = u.ID
-		case "manager":
-			managerID = u.ID
-		}
-	}
 
-	adminSession, err := h.Auth.Sessions.Create(ctx, adminID)
+	ownerSession, err := h.Auth.Sessions.Create(ctx, owner.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	managerSession, err := h.Auth.Sessions.Create(ctx, managerID)
+	managerSession, err := h.Auth.Sessions.Create(ctx, manager.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -395,51 +388,47 @@ func TestRolePermissionsThroughRouter(t *testing.T) {
 		t.Fatalf("unauthenticated /admin/users status=%d location=%q", rec.Code, rec.Header().Get("Location"))
 	}
 
-	// Managers cannot view users or change roles.
-	if rec := do(http.MethodGet, "/admin/users", managerSession.Token); rec.Code != http.StatusForbidden {
-		t.Fatalf("manager GET /admin/users = %d, want 403", rec.Code)
+	// Managers do not have manage_staff: users, roles and activity are refused.
+	for _, path := range []string{"/admin/users", "/admin/roles", "/admin/activity"} {
+		if rec := do(http.MethodGet, path, managerSession.Token); rec.Code != http.StatusForbidden {
+			t.Fatalf("manager GET %s = %d, want 403", path, rec.Code)
+		}
 	}
-	if rec := do(http.MethodPatch, "/admin/users/"+adminID.String()+"/role?role=user", managerSession.Token); rec.Code != http.StatusForbidden {
+	if rec := do(http.MethodPatch, "/admin/users/"+owner.ID.String()+"/role?role_id="+auth.RoleCashierID.String(), managerSession.Token); rec.Code != http.StatusForbidden {
 		t.Fatalf("manager PATCH role = %d, want 403", rec.Code)
 	}
 
-	// Managers keep inventory, recipes, reviews and their own password page.
-	for _, path := range []string{"/admin/inventory", "/admin/recipes", "/admin/reviews", "/admin/password"} {
+	// Managers keep inventory, recipes, reviews, orders and their own password.
+	for _, path := range []string{"/admin/inventory", "/admin/recipes", "/admin/reviews", "/admin/orders", "/admin/password"} {
 		if rec := do(http.MethodGet, path, managerSession.Token); rec.Code != http.StatusOK {
 			t.Fatalf("manager GET %s = %d, want 200", path, rec.Code)
 		}
 	}
 
-	// Admins can view users.
-	if rec := do(http.MethodGet, "/admin/users", adminSession.Token); rec.Code != http.StatusOK {
-		t.Fatalf("admin GET /admin/users = %d, want 200", rec.Code)
+	// The owner can view staff, roles and the activity log.
+	for _, path := range []string{"/admin/users", "/admin/roles", "/admin/activity"} {
+		if rec := do(http.MethodGet, path, ownerSession.Token); rec.Code != http.StatusOK {
+			t.Fatalf("owner GET %s = %d, want 200", path, rec.Code)
+		}
 	}
 
-	// Managers do not see the Users link or dashboard card; admins do.
-	if rec := do(http.MethodGet, "/admin", managerSession.Token); rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "/admin/users") {
-		t.Fatalf("manager dashboard should not link to /admin/users (status=%d)", rec.Code)
-	}
-	if rec := do(http.MethodGet, "/admin", adminSession.Token); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "/admin/users") {
-		t.Fatalf("admin dashboard should show the Users link/card (status=%d)", rec.Code)
-	}
-
-	// The last admin cannot be demoted, and the real reason is shown as a toast
+	// The owner cannot be demoted, and the real reason is shown as a toast
 	// while the row is re-rendered unchanged.
-	recDemote := do(http.MethodPatch, "/admin/users/"+adminID.String()+"/role?role=user", adminSession.Token)
+	recDemote := do(http.MethodPatch, "/admin/users/"+owner.ID.String()+"/role?role_id="+auth.RoleCashierID.String(), ownerSession.Token)
 	if recDemote.Code != http.StatusOK {
-		t.Fatalf("demoting last admin = %d, want 200 row response", recDemote.Code)
+		t.Fatalf("demoting owner = %d, want 200 row response", recDemote.Code)
 	}
-	if !strings.Contains(recDemote.Header().Get("HX-Trigger"), "Cannot demote the last admin") {
+	if !strings.Contains(recDemote.Header().Get("HX-Trigger"), "owner cannot be disabled, demoted or removed") {
 		t.Fatalf("demote response missing real reason toast: %q", recDemote.Header().Get("HX-Trigger"))
 	}
-	stillAdmin, err := h.Services.Users.GetByID(ctx, adminID)
-	if err != nil || stillAdmin.Role != "admin" {
-		t.Fatalf("last admin role changed: %+v, err=%v", stillAdmin, err)
+	stillOwner, err := h.Services.Users.GetByID(ctx, owner.ID)
+	if err != nil || !stillOwner.IsOwner {
+		t.Fatalf("owner changed: %+v, err=%v", stillOwner, err)
 	}
 
 	// Promoting the manager works and ends that manager's sessions.
-	if rec := do(http.MethodPatch, "/admin/users/"+managerID.String()+"/role?role=admin", adminSession.Token); rec.Code != http.StatusOK {
-		t.Fatalf("admin promoting manager = %d, want 200", rec.Code)
+	if rec := do(http.MethodPatch, "/admin/users/"+manager.ID.String()+"/role?role_id="+auth.RoleAdminID.String(), ownerSession.Token); rec.Code != http.StatusOK {
+		t.Fatalf("owner promoting manager = %d, want 200", rec.Code)
 	}
 	if rec := do(http.MethodGet, "/admin/inventory", managerSession.Token); rec.Code != http.StatusSeeOther {
 		t.Fatalf("old manager session after promotion = %d, want redirect to login", rec.Code)
@@ -550,7 +539,17 @@ func TestDeviceCookieInvalidation(t *testing.T) {
 	if err := h.Auth.CreateFirstAdmin(ctx, auth.RegisterInput{Username: "boss", Password: "password123", Name: "Boss"}); err != nil {
 		t.Fatal(err)
 	}
-	mia, err := h.Services.Users.CreateStaff(ctx, services.CreateStaffInput{Username: "mia", Password: "password123", Name: "Mia", Role: "manager"})
+	users, err := h.Services.Users.GetAll(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ownerID uuid.UUID
+	for _, u := range users {
+		if u.IsOwner {
+			ownerID = u.ID
+		}
+	}
+	mia, err := h.Services.Users.CreateStaff(ctx, ownerID, services.CreateStaffInput{Username: "mia", Password: "password123", Name: "Mia", RoleID: auth.RoleManagerID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -578,7 +577,7 @@ func TestDeviceCookieInvalidation(t *testing.T) {
 		t.Fatal("device cookie with a wrong password logged in")
 	}
 
-	if err := h.Services.Users.ResetPassword(ctx, miaID, "newpassword1"); err != nil {
+	if err := h.Services.Users.ResetPassword(ctx, ownerID, miaID, "newpassword1"); err != nil {
 		t.Fatal(err)
 	}
 	if known("mia") {
@@ -590,10 +589,10 @@ func TestDeviceCookieInvalidation(t *testing.T) {
 	if dev == nil || !known("mia") {
 		t.Fatal("re-login did not issue a valid device cookie")
 	}
-	if err := h.Services.Users.SetDisabled(ctx, miaID, true); err != nil {
+	if err := h.Services.Users.SetDisabled(ctx, ownerID, miaID, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.Services.Users.SetDisabled(ctx, miaID, false); err != nil {
+	if err := h.Services.Users.SetDisabled(ctx, ownerID, miaID, false); err != nil {
 		t.Fatal(err)
 	}
 	if known("mia") {

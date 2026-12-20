@@ -1,24 +1,25 @@
 package admin
 
 import (
-	"github.com/rafa/go-shop/templates/layouts"
-	"github.com/rafa/go-shop/templates/components"
+	"github.com/rafa/go-shop/internal/auth"
 	"github.com/rafa/go-shop/internal/models"
+	"github.com/rafa/go-shop/templates/components"
+	"github.com/rafa/go-shop/templates/layouts"
 )
 
 templ Dashboard(stats *models.DashboardStats, user *layouts.AdminUser) {
 	@layouts.Admin("Dashboard", "dashboard", user) {
-		@DashboardContent(stats, user.Role)
+		@DashboardContent(stats, user)
 	}
 }
 
-templ DashboardContent(stats *models.DashboardStats, role string) {
+templ DashboardContent(stats *models.DashboardStats, user *layouts.AdminUser) {
 	<div class="dashboard">
 		<div class="stats-grid">
 			@components.StatCard("Total Items", stats.TotalItems, "/admin/inventory", "primary")
 			@components.StatCard("On Sale", stats.PromoItems, "/admin/promos", "success")
 			@components.StatCard("Low Stock", stats.LowStockItems, "/admin/inventory?filter=low_stock", "warning")
-			if role == "admin" {
+			if user.Can(auth.PermManageStaff) {
 				@components.StatCard("Users", stats.TotalUsers, "/admin/users", "info")
 			}
 		</div>

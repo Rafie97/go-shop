@@ -9,7 +9,7 @@ Run one phase per Cline task, in this order, and commit each one separately:
 
 | Step | Phase | What it adds | Status |
 |---|---|---|---|
-| 1 | [Plan 10](10-owner-and-permissions.md), phase 1 | Owner, roles and permissions | Not started |
+| 1 | [Plan 10](10-owner-and-permissions.md), phase 1 | Owner, roles and permissions | Done |
 | 2 | Plan 10, phase 2 | Authenticator codes | Not started |
 | 3 | [Plan 09](09-bitcoin-payments.md), phase 1 | Invoices and payments | Not started |
 | 4 | Plan 09, phase 2 | Bitcoin screens | Not started |

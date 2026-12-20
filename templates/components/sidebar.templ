@@ -1,39 +1,96 @@
 package components
 
-templ Sidebar(active string, userName string, userRole string) {
+import "github.com/rafa/go-shop/internal/auth"
+
+// AdminUser is the signed-in staff member shown in the admin layout.
+type AdminUser struct {
+	Name        string
+	Username    string
+	Role        string
+	IsOwner     bool
+	Permissions map[string]bool
+}
+
+// Can reports whether the user may use what perm guards. The owner passes
+// every valid permission; unknown names never match.
+func (u *AdminUser) Can(perm string) bool {
+	if u == nil || !auth.ValidPermission(perm) {
+		return false
+	}
+	if u.IsOwner {
+		return true
+	}
+	return u.Permissions[perm]
+}
+
+// RoleLabel is the role shown next to the user's name in the header.
+func (u *AdminUser) RoleLabel() string {
+	if u == nil {
+		return ""
+	}
+	if u.IsOwner {
+		return "Owner"
+	}
+	if u.Role == "" {
+		return "No role"
+	}
+	return u.Role
+}
+
+templ Sidebar(active string, user *AdminUser) {
 	<aside class="sidebar">
 		<div class="sidebar-header">
 			<h2 class="sidebar-logo">Shop Admin</h2>
 		</div>
 		<nav class="sidebar-nav">
-			@sidebarLink("dashboard", "Dashboard", active) {
-				@iconDashboard()
+			if user.Can(auth.PermItems) {
+				@sidebarLink("dashboard", "Dashboard", active) {
+					@iconDashboard()
+				}
 			}
-			@sidebarLink("orders", "Orders", active) {
-				@iconOrders()
+			if user.Can(auth.PermOrders) {
+				@sidebarLink("orders", "Orders", active) {
+					@iconOrders()
+				}
 			}
-			@sidebarLink("inventory", "Inventory", active) {
-				@iconPackage()
+			if user.Can(auth.PermItems) {
+				@sidebarLink("inventory", "Inventory", active) {
+					@iconPackage()
+				}
+				@sidebarLink("promos", "Promos", active) {
+					@iconTag()
+				}
+				@sidebarLink("map", "Store Map", active) {
+					@iconMap()
+				}
+				@sidebarLink("recipes", "Recipes", active) {
+					@iconBook()
+				}
 			}
-			@sidebarLink("promos", "Promos", active) {
-				@iconTag()
-			}
-			@sidebarLink("map", "Store Map", active) {
-				@iconMap()
-			}
-			@sidebarLink("recipes", "Recipes", active) {
-				@iconBook()
-			}
-			if userRole == "admin" {
+			if user.Can(auth.PermManageStaff) {
 				@sidebarLink("users", "Users", active) {
 					@iconUsers()
 				}
 			}
-			@sidebarLink("reviews", "Reviews", active) {
-				@iconChat()
+			if user != nil && user.IsOwner {
+				@sidebarLink("roles", "Roles", active) {
+					@iconKey()
+				}
 			}
-			@sidebarLink("preview", "Preview", active) {
-				@iconMonitor()
+			if user.Can(auth.PermReviews) {
+				@sidebarLink("reviews", "Reviews", active) {
+					@iconChat()
+				}
+			}
+			if user.Can(auth.PermActivityLog) {
+				@sidebarLink("activity", "Activity", active) {
+					@iconActivity()
+				}
+			}
+			if user.Can(auth.PermItems) {
+				@sidebarLink("preview", "Preview", active) {
+					@iconMonitor()
+				}
 			}
 		</nav>
 		<div class="sidebar-footer">
@@ -121,5 +178,20 @@ templ iconQr() {
 		<rect x="18" y="14" width="3" height="3"></rect>
 		<rect x="14" y="18" width="3" height="3"></rect>
 		<rect x="18" y="18" width="3" height="3"></rect>
+	</svg>
+}
+
+templ iconKey() {
+	<svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+		<circle cx="7.5" cy="15.5" r="4.5"></circle>
+		<path d="M11 12l9-9"></path>
+		<path d="M16 7l3 3"></path>
+		<path d="M19 4l2 2"></path>
+	</svg>
+}
+
+templ iconActivity() {
+	<svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+		<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
 	</svg>
 }

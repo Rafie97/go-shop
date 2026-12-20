@@ -35,6 +35,13 @@ func main() {
 	}
 
 	svc := services.New(pool)
+	promoted, err := svc.Setup.EnsureOwner(context.Background())
+	if err != nil {
+		log.Fatalf("Failed to check for an owner: %v", err)
+	}
+	if promoted != "" {
+		log.Printf("No owner yet: the oldest enabled admin, %q, is now the owner.", promoted)
+	}
 	setupDone, err := svc.Setup.IsComplete(context.Background())
 	if err != nil {
 		log.Fatalf("Failed to check setup status: %v", err)

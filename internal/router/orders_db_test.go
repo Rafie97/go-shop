@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/rafa/go-shop/internal/auth"
 	"github.com/rafa/go-shop/internal/config"
 	"github.com/rafa/go-shop/internal/services"
 )
@@ -104,7 +105,17 @@ func TestCheckoutStoresOrderAndStaffCloseIt(t *testing.T) {
 	}
 
 	// Managers can use both pages.
-	manager, err := h.Services.Users.CreateStaff(ctx, services.CreateStaffInput{Username: "mia", Password: "password123", Name: "Mia", Role: "manager"})
+	users, err := h.Services.Users.GetAll(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ownerID uuid.UUID
+	for _, u := range users {
+		if u.IsOwner {
+			ownerID = u.ID
+		}
+	}
+	manager, err := h.Services.Users.CreateStaff(ctx, ownerID, services.CreateStaffInput{Username: "mia", Password: "password123", Name: "Mia", RoleID: auth.RoleManagerID})
 	if err != nil {
 		t.Fatal(err)
 	}

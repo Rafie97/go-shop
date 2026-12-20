@@ -50,32 +50,47 @@ func (m *Middleware) SessionMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-// RequireAdmin checks for admin role
-func (m *Middleware) RequireAdmin(next http.Handler) http.Handler {
+// RequireSession sends requests without a valid session to the login page. It
+// guards the self-service password page, which every signed-in user may use.
+func (m *Middleware) RequireSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		session := GetSession(r.Context())
-		if session == nil {
+		if GetSession(r.Context()) == nil {
 			http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
-			return
-		}
-		if session.Role != "admin" && session.Role != "manager" {
-			http.Error(w, "Forbidden", http.StatusForbidden)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
 }
 
-// RequireAdminRole allows only full admins (not managers). Used for user and
-// role management.
-func (m *Middleware) RequireAdminRole(next http.Handler) http.Handler {
+// RequirePermission guards a route with one permission. The owner passes
+// every valid permission. A signed-in user without it gets 403.
+func (m *Middleware) RequirePermission(perm string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			session := GetSession(r.Context())
+			if session == nil {
+				http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+				return
+			}
+			if !session.HasPermission(perm) {
+				http.Error(w, "Forbidden", http.StatusForbidden)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// RequireOwner guards owner-only routes: only users.is_owner passes, whatever
+// permissions a role has.
+func (m *Middleware) RequireOwner(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		session := GetSession(r.Context())
 		if session == nil {
 			http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
 			return
 		}
-		if session.Role != "admin" {
+		if !session.IsOwner {
 			http.Error(w, "Forbidden", http.StatusForbidden)
 			return
 		}

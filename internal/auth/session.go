@@ -23,17 +23,33 @@ func NewSessionManager(pool *pgxpool.Pool, expiry time.Duration) *SessionManager
 }
 
 type SessionData struct {
-	Token     string
-	UserID    uuid.UUID
-	Username  string
-	Email     string
-	Name      string
-	Role      string
-	ExpiresAt time.Time
+	Token       string
+	UserID      uuid.UUID
+	Username    string
+	Email       string
+	Name        string
+	RoleName    string
+	Permissions []string
+	IsOwner     bool
+	ExpiresAt   time.Time
 	// DeviceEpoch is users.device_epoch as read by Login (zero elsewhere);
 	// the staff device cookie is signed with it.
 	DeviceEpoch int
 }
+
+// HasPermission reports whether this session may use what perm guards. The
+// owner passes every valid permission; unknown names never match.
+func (s *SessionData) HasPermission(perm string) bool {
+	if s == nil {
+		return false
+	}
+	return HasPermission(s.IsOwner, s.Permissions, perm)
+}
+
+// sessionUserQuery selects the user and role data every session carries.
+const sessionUserQuery = `SELECT u.username, COALESCE(u.email, ''), COALESCE(u.name, ''),
+	COALESCE(r.name, ''), COALESCE(r.permissions, '{}'), u.is_owner
+	FROM users u LEFT JOIN roles r ON r.id = u.role_id`
 
 func (sm *SessionManager) Create(ctx context.Context, userID uuid.UUID) (*SessionData, error) {
 	token, err := generateToken(32)
@@ -58,12 +74,13 @@ func (sm *SessionManager) Create(ctx context.Context, userID uuid.UUID) (*Sessio
 	session.ExpiresAt = expiresAt
 
 	err = sm.pool.QueryRow(ctx,
-		`SELECT username, COALESCE(email, ''), COALESCE(name, ''), role FROM users WHERE id = $1`,
+		sessionUserQuery+` WHERE u.id = $1`,
 		userID,
-	).Scan(&session.Username, &session.Email, &session.Name, &session.Role)
+	).Scan(&session.Username, &session.Email, &session.Name, &session.RoleName, &session.Permissions, &session.IsOwner)
 	if err != nil {
 		return nil, err
 	}
+	session.Permissions = NormalizePermissions(session.Permissions)
 
 	return &session, nil
 }
@@ -72,16 +89,22 @@ func (sm *SessionManager) Validate(ctx context.Context, token string) (*SessionD
 	var session SessionData
 	session.Token = token
 
+	// Role data is read on every request, so a permission change takes effect
+	// on the next request.
 	err := sm.pool.QueryRow(ctx,
-		`SELECT s.user_id, s.expires_at, u.username, COALESCE(u.email, ''), COALESCE(u.name, ''), u.role
+		`SELECT s.user_id, s.expires_at, u.username, COALESCE(u.email, ''), COALESCE(u.name, ''),
+		        COALESCE(r.name, ''), COALESCE(r.permissions, '{}'), u.is_owner
 		 FROM sessions s
 		 JOIN users u ON s.user_id = u.id
+		 LEFT JOIN roles r ON r.id = u.role_id
 		 WHERE s.token = $1 AND s.expires_at > NOW() AND NOT u.disabled`,
 		token,
-	).Scan(&session.UserID, &session.ExpiresAt, &session.Username, &session.Email, &session.Name, &session.Role)
+	).Scan(&session.UserID, &session.ExpiresAt, &session.Username, &session.Email, &session.Name,
+		&session.RoleName, &session.Permissions, &session.IsOwner)
 	if err != nil {
 		return nil, err
 	}
+	session.Permissions = NormalizePermissions(session.Permissions)
 
 	return &session, nil
 }
