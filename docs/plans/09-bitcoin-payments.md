@@ -177,7 +177,7 @@ feed addresses.
 ## Phases
 
 Run each phase as its own Cline task and commit it separately. Follow
-`CLAUDE.md`. Where `docs/plans/README.md` disagrees, `CLAUDE.md` wins.
+`CLAUDE.md`.
 
 ### Phase 1: invoices and payments
 

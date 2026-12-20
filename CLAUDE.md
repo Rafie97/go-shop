@@ -213,7 +213,7 @@ static/js/store.js        guest localStorage store + hydration
 static/js/scanner.js      camera + BarcodeDetector / ZXing
 static/js/app.js          toasts, grid vars, map fit, HTMX glue
 db/schema.sql             Docker init schema (must mirror internal/db/conn.go)
-docs/plans/               historical implementation plans + STATUS.md
+docs/plans/               current plans (start at README.md) and finished ones
 ```
 
 `*_templ.go` files are generated, gitignored and NOT committed (except the
@@ -409,11 +409,9 @@ Still open:
 ## Reference
 
 - `docs/DEPLOYMENT.md` — deploying on a store LAN (NixOS or Docker + Caddy).
-- `docs/plans/09-bitcoin-payments.md` and
-  `docs/plans/10-owner-and-permissions.md` — drafts of the next work. The run
-  order is in `docs/plans/README.md`.
-- `docs/plans/README.md` — rules used for plans 00–08. Rules about
-  `RequireUser` and per-user carts/wishlists/receipts are obsolete: customer
-  login was removed in b045517 and guest state is browser-local.
+- `docs/plans/README.md` — current work: the run order, the Cline prompt and how
+  to write a new plan. Plans 00–08 are finished history; do not follow their
+  rules.
 - `docs/plans/STATUS.md` — implementation history and manual verification.
-- Original React Native app: `../Scan-Expo`.
+- `../Scan-Expo` — the app Go Shop was first ported from. It is not a target:
+  do not copy its features or behavior unless a plan says so.
