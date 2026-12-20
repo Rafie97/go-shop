@@ -1,6 +1,8 @@
 # 09 — Bitcoin payments and a one-command install
 
-Status: draft for review. Nothing here is built.
+Status: draft for review. Nothing here is built. Run
+[plan 10](10-owner-and-permissions.md) phases 1 and 2 first: they add the owner
+role, the permissions and the authenticator code this plan uses.
 
 ## Goal
 
@@ -11,8 +13,9 @@ alone.
   such as `mystore@example.com`, into the admin portal. Shoppers pay that
   wallet directly.
 - **The shop can never spend from the owner's main wallet.** It knows only that
-  wallet's address. If the owner later connects the small refund wallet (phase
-  5, optional), a break-in can cost only what that wallet holds.
+  wallet's address.
+- **Refunds come from a second, small wallet** that the owner also brings. A
+  break-in can cost only what that wallet holds.
 - **Installing takes one command and one question.**
 
 Paying at the till stays available on every order.
@@ -60,24 +63,23 @@ to recover the wallet. Go Shop cannot return money from a lost one.
 
 ## Setting the address
 
-- **First time.** An `admin`, not a manager, opens Admin > Bitcoin, re-enters
-  their password and types the address.
+- **First time.** The owner opens Admin > Bitcoin, types the address, and
+  confirms with their password and a code from their authenticator app.
 - **Testing.** The page shows an invoice for 1,000 sats. The owner pays it from
   another wallet. The shop checks the proof, and the owner confirms that the
   money arrived. Only then does "Pay with bitcoin" appear to shoppers.
 - **Locked.** After the test, the address cannot be changed with a password
   alone.
-- **Changing it.** The owner runs `./install.sh wallet-code` on the server,
-  which prints a one-time code valid for 15 minutes. The page asks for the code
-  and the password, and the new address must pass the same test. Every admin
-  sees a banner for 7 days.
+- **Changing it.** The owner confirms with their password and an authenticator
+  code, and the new address must pass the same test. Every admin sees a banner
+  for 7 days.
 - **Turning bitcoin off.** Any admin can do this at once, without a code. If
-  the owner loses the wallet, they do this first. Turning it on again with the
-  same address needs only the password.
+  the owner loses the wallet, they do this first. Only the owner can turn it on
+  again.
 
 The old wallet does not approve changes. The shop cannot send money, so it has
-no reliable way to ask that wallet a question. Access to the server takes its
-place.
+no reliable way to ask that wallet a question. The owner's authenticator takes
+its place.
 
 **Limit of this protection.** Someone who takes over the server can show
 shoppers their own invoices without changing the address. The owner's guide
@@ -85,23 +87,25 @@ must say to keep the server locked up and updated.
 
 ## Refunds
 
-The shop prepares a refund, and a manager pays it from a small **refund
-wallet**. Everyday refunds never touch the owner's main wallet, so the owner
-need not be in the store.
+The owner connects a second wallet, the **refund wallet**, which works like petty
+cash. The owner puts in a small amount, such as $100, and tops it up as needed.
+The shop pays refunds from it when a staff member with permission clicks "Pay
+refund".
 
-**The refund wallet** works like petty cash. It is a separate Lightning wallet on
-a phone kept in the store, locked with a PIN. The owner puts in a small amount,
-such as $100, and tops it up as needed. A dishonest manager or a stolen phone can
-cost the owner only what is in it. Until phase 5, the shop stores nothing about
-this wallet and cannot spend from it.
+- Staff never hold the wallet or see its connection, so they cannot get around
+  the limits in the app.
+- The shop must be allowed to spend from this wallet, so someone who breaks into
+  the shop could take what is in it, and no more. That is why it is separate
+  from the main wallet and stays small.
+- The owner can skip it. Refunds are then paid in cash or by the owner.
 
 1. Staff open the paid order, click "Refund", and enter the dollar amount: all
    of it, or part for a single returned item.
 2. The shopper's receipt asks where to send the money. They paste a Lightning
    address, or an invoice for the amount shown. Only a phone with that receipt
    can answer.
-3. The order page shows staff a QR code and an "Open in wallet" button. The
-   manager checks the amount and pays from the refund wallet.
+3. The staff member checks the amount and clicks "Pay refund". The shop pays
+   from the refund wallet.
 4. The shop records the refund, and the shopper's receipt shows it.
 
 **Rules**
@@ -112,27 +116,23 @@ this wallet and cannot spend from it.
   shopper pays.
 - Refunds for an order can never add up to more than the shopper paid. An order
   paid twice can be refunded for the second payment.
-- The owner sets two limits for managers: per refund (default $50) and per
-  manager per day (default $100). Admins have no limit.
-- Above a limit, the manager can still prepare the refund, but the page offers
-  "Copy for the owner" in place of the payment buttons. The manager texts the
-  invoice to the owner, who can pay it from anywhere.
-- Admin > Bitcoin shows the refunds since the last top-up, by staff member, and
-  their total in dollars and sats. The owner sends that many sats to the refund
-  wallet and clicks "I topped it up". The wallet should then hold its usual
-  number of sats, less small network fees. A bigger gap means someone spent from
-  it outside the shop.
+- The owner sets three limits: per refund (default $50), per person per day
+  (default $100) and for the whole shop per day (default $200). "Refund above
+  the limits" is its own permission, which admins have by default. It lifts the
+  first two limits, never the third.
+- When a refund is above a limit, or the refund wallet is empty, offline or not
+  connected, the page offers "Copy for the owner". Staff text the invoice to the
+  owner, who can pay it from their main wallet, from anywhere.
+- Admin > Bitcoin shows the refund wallet's balance, recent refunds by staff
+  member, and a warning when the balance is low.
 - Cash refunds from the till count toward the same limits.
 - If the shopper has no receipt or no suitable wallet, staff refund them
   another way, such as cash, and click "Refunded another way".
 
-**What the limits can do.** They stop mistakes and large refunds in the app, and
-they record who refunded what. They cannot stop a manager from spending the
-refund wallet outside the app. Its small balance does that.
-
-**Proof.** If the shopper's wallet supports LUD-21, the shop checks the secret
-and marks the refund "Paid". Otherwise staff click "I paid it", and the order
-shows "Marked paid by" and their name.
+**Proof.** When the shop pays, the refund wallet returns the secret, and the shop
+checks it. When the owner pays, the shop checks the shopper's wallet if it
+supports LUD-21. Otherwise staff click "The owner paid it", and the order shows
+their name.
 
 ## Installing
 
@@ -218,12 +218,10 @@ Run each phase as its own Cline task and commit it separately. Follow
 
 After this phase an owner can take bitcoin.
 
-1. Add `/admin/bitcoin` behind `RequireAdminRole`, with the flow in "Setting
-   the address". Store the address in `app_settings`, and record who set or
-   changed it and when.
-2. Add a server command that creates the change code. Store only the code's
-   hash, accept it once, compare it in constant time and cancel it after 5
-   wrong tries.
+1. Add `/admin/bitcoin` behind the owner-only bitcoin permission, with the flow
+   in "Setting the address". Store the address in `app_settings`.
+2. Use plan 10's "confirm it's you" step for every change, and its activity log
+   to record who made it.
 3. Add `POST /partials/orders/{id}/pay` and `GET /partials/orders/{id}/payment`.
    The random order ID is the permission to pay it. Give the POST its own rate
    limit, like checkout.
@@ -240,7 +238,7 @@ After this phase an owner can take bitcoin.
    paid twice, set `overpaid` and show both payments. Warn staff who cancel a
    paid order that the shopper is owed a refund.
 
-### Phase 3: refunds
+### Phase 3: refunds in cash or by the owner
 
 1. Add a `refunds` table: `id`, `order_id`, `usd_cents`, `amount_sat`,
    `usd_per_btc`, `destination`, `invoice`, `payment_hash`, `verify_url`,
@@ -250,23 +248,42 @@ After this phase an owner can take bitcoin.
    transaction that locks the order, so two staff cannot refund it twice.
 3. Fix the sat amount for 30 minutes. After that, staff click "Update amount".
    Never replace an invoice that may have been paid: if its proof is missing,
-   tell staff to check the refund wallet's history first.
+   tell staff to ask the owner to check their wallet first.
 4. Accept the shopper's address or invoice only while staff have a refund open
    for that order, and give the route its own rate limit. A stranger chooses
    this address, so the URL rules in phase 1 matter most here.
 5. Refuse a pasted invoice unless its amount is exact and it lasts at least
    10 more minutes.
-6. Store the limits in `app_settings`, editable by admins only. Check them on
+6. Store the limits in `app_settings`, editable by the owner only. Check them on
    the server when the refund is created, and count open refunds toward the
-   daily limit. Managers never see payment buttons above a limit, but a paid
-   invoice still closes the refund if its proof arrives.
-7. Show staff the payment buttons, the proof status, "I paid it", "Refunded
-   another way" and "Cancel refund". Show the shopper each step on the receipt.
+   daily limits.
+7. Show staff "Copy for the owner" with a QR code, the proof status, "The owner
+   paid it", "Refunded another way" and "Cancel refund". Show the shopper each
+   step on the receipt. Phase 4 adds "Pay refund".
 8. Show an "Owed a refund" list on the Orders page: refunds not finished, orders
    paid twice, and paid orders that were cancelled.
-9. Add the refund totals and "I topped it up" to Admin > Bitcoin.
 
-### Phase 4: the installer
+### Phase 4: the refund wallet
+
+1. Raise Go to 1.25 and vendor `fiatjaf.com/nostr` for Nostr Wallet Connect
+   (NWC). Use its signing, relay and NIP-44 code, and do not write our own. Run
+   the full test suite after the Go change, before adding anything else.
+2. Add "Connect refund wallet" to Admin > Bitcoin, for the owner only, with the
+   same confirmation that changes the main address. Never show a saved
+   connection again or write it to a log. Any admin can disconnect it at once.
+3. Protect the main wallet. Tell the owner to use a separate wallet, never a
+   second connection to the main one. Refuse a connection that cannot report
+   its balance, or whose balance is over a cap the owner sets (default $200).
+   Check the balance before every refund, and stop and warn the admins if it is
+   over the cap.
+4. Pay only an invoice that belongs to an open refund, and check the permission
+   and all three limits again at that moment.
+5. Record a payment before sending it. After a timeout or a crash, look the
+   payment up, and never pay again or make a new invoice while the result is
+   unknown.
+6. Show the balance and warn when it is low.
+
+### Phase 5: the installer
 
 1. Write `install.sh` as described in "Installing". Reuse
    `docker-compose.yml` and `docker-compose.tls.yml`.
@@ -277,47 +294,21 @@ After this phase an owner can take bitcoin.
    addresses, and print the fix if one does.
 4. Put the setup code in the link after `#`, so it never reaches a log. Fill
    the form from it in `static/js`.
-5. Add `./install.sh wallet-code` and `./install.sh backup`, which saves the
-   database.
-6. NixOS: add a `duckdns` option and a command for the change code.
+5. Build plan 10's phase 3 here: the helper, nightly backups, updates from the
+   admin app and `./install.sh reset-owner`.
+6. NixOS: add a `duckdns` option and the same `reset-owner` command.
 7. Add a GitHub Actions workflow that runs the tests and publishes the app and
    Caddy images for amd64 and arm64. The installer downloads them, or builds
    from source if it cannot.
 8. Test `install.sh` on a clean Debian and a clean Ubuntu machine, then run it
    a second time and check that nothing was lost.
 
-### Phase 5 (optional): connect the refund wallet
-
-This replaces the store phone. A manager clicks "Pay refund", and the shop pays
-from the refund wallet. Managers no longer hold a wallet, so they cannot get
-around the limits. In exchange, the shop stores a connection that can spend.
-Go Shop still does not run the wallet: the owner brings it, like the main one.
-
-1. Raise Go to 1.25 and vendor `fiatjaf.com/nostr` for Nostr Wallet Connect
-   (NWC). Use its signing, relay and NIP-44 code, and do not write our own. Run
-   the full test suite after the Go change, before adding anything else.
-2. Add "Connect refund wallet" to Admin > Bitcoin, for admins only, with the
-   same server code that changes the main address. Never show a saved connection
-   again or write it to a log.
-3. Protect the main wallet. Tell the owner to use a separate wallet, never a
-   second connection to the main one. Refuse a connection that cannot report
-   its balance, or whose balance is over a cap the owner sets (default $200).
-   Check the balance before every refund, and stop and warn the admins if it is
-   over the cap.
-4. Pay only an invoice that belongs to an open refund within the manager's
-   limits. Enforce one daily total for the whole shop as well.
-5. Record a payment before sending it. After a timeout or a crash, look the
-   payment up, and never pay again or make a new invoice while the result is
-   unknown.
-6. Show the balance and warn when it is low. Keep the store phone method for
-   owners who do not connect a wallet.
-
 ### Documents, in every phase
 
 Update `CLAUDE.md`, `README.md` and `docs/DEPLOYMENT.md` in the same commit.
-By the end of phase 4, the README opens with the three install commands. Add an
+By the end of phase 5, the README opens with the three install commands. Add an
 owner's guide in plain words, with pictures: install, choose a wallet, set the
-address, take a payment, refund a shopper, change the address, update, and
+address, connect a refund wallet, take a payment, refund a shopper, change the address, update, and
 restore on a new server.
 
 ## Verify
@@ -335,27 +326,28 @@ The tests must prove that:
   changes, still marks the order paid.
 - The shopper is sent to the till when the wallet service or the price feed is
   down or slow.
-- A shopper, a manager, and an admin without a server code cannot change a
-  tested address.
+- A shopper, a manager, an admin, and an owner without an authenticator code
+  cannot change a tested address.
 - The server refuses wallet URLs that point inside the LAN, from owners and
   from shoppers.
-- A manager cannot pass either limit, even by opening several refunds at once or
+- Nobody can pass a limit that applies to them, even by opening several refunds at once or
   by changing the request.
-- Phase 5: a refund is sent once, even after a crash at any step, and a wallet
-  over the balance cap is refused.
+- A refund is sent once, even after a crash at any step, and a refund wallet over
+  the balance cap is refused.
 - Two staff acting at once cannot refund an order for more than was paid.
 - A shopper cannot name a refund address before staff open a refund, or for
   someone else's order.
 - Running the installer twice keeps every password and order.
 
 Then, with the owner present and a few dollars of real bitcoin: install from
-nothing, set an address, pay an order from a phone, refund part of it, and change the address with
-a code. Test at least three wallets from the list, and correct the list.
+nothing, set an address, connect a refund wallet, pay an order from a phone,
+refund part of it, and change the address with an authenticator code. Test at
+least three wallets from the list, and correct the list.
 
 ## Not included
 
 A wallet inside Go Shop, refunds that no staff member approves, converting
-bitcoin to dollars, other coins, and main wallets without LUD-21. Once phase 5
+bitcoin to dollars, other coins, and main wallets without LUD-21. Once phase 4
 adds NWC, it could also accept those.
 
 ## Decisions for the maintainer
@@ -365,6 +357,6 @@ adds NWC, it could also accept those.
    inviting people to install it. MIT is short and lets anyone do nearly
    anything. AGPL makes people who change the code and offer it over a network
    share their changes. Both disclaim any warranty.
-2. **Published images.** Phase 4 publishes images from this GitHub repo. The
+2. **Published images.** Phase 5 publishes images from this GitHub repo. The
    alternative is building on each store's server, which is slower and needs
    more memory.
