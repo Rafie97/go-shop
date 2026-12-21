@@ -321,3 +321,7 @@ Questions:
 
 To check by hand:
 - A real wallet at a phone (phase 5 list).
+
+## Run status
+
+Steps 4, 5 and 6 are Done and committed on `overnight-build` (commits 435b208, abca6a1, 0e06a20). Steps 7 (refunds), 8 (refund wallet), 9 (installer, backups, updates) and 10 (CLAUDE.md check) are Not started: this unattended run reached the agent's context limit after step 6 with every check passing and a clean working tree. Continue them with the same prompt, naming step 7 first.
