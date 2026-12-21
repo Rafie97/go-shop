@@ -37,6 +37,11 @@ func (s *BitcoinService) SetAddress(ctx context.Context, address string) (*Bitco
 	if err := setSetting(ctx, tx, settingBitcoinAddress, address); err != nil {
 		return nil, err
 	}
+	// Microsecond precision, like Postgres timestamptz, so a test invoice made
+	// right after the save is not counted as older than the address.
+	if err := setSetting(ctx, tx, settingBitcoinAddressAt, now.UTC().Truncate(time.Microsecond).Format(time.RFC3339Nano)); err != nil {
+		return nil, err
+	}
 	if err := setSetting(ctx, tx, settingBitcoinVerified, "0"); err != nil {
 		return nil, err
 	}
@@ -75,6 +80,11 @@ func (s *BitcoinService) ConfirmTest(ctx context.Context, payment *Payment) erro
 	}
 	if current.Address == "" || current.Address != payment.Address {
 		return ErrBitcoinAddress
+	}
+	// Only a test invoice made after the current address was saved counts, so
+	// an old paid test cannot re-verify an address changed away and back.
+	if current.AddressAt == nil || payment.CreatedAt.Before(*current.AddressAt) {
+		return ErrBitcoinTestPayment
 	}
 	now := s.now()
 	if err := setSetting(ctx, tx, settingBitcoinVerified, "1"); err != nil {

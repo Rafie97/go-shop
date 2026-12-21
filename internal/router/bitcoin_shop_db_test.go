@@ -79,7 +79,23 @@ func TestShopperPaysWithBitcoin(t *testing.T) {
 		t.Fatalf("bad payment id status = %d", rec.Code)
 	}
 
+	// The status route only reads the database: 50 requests make no wallet call.
+	calls := f.wallet.Calls()
+	for i := 0; i < 50; i++ {
+		rec := doRequest(f.r, http.MethodGet, statusURL, "")
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Waiting for payment") {
+			t.Fatalf("status request %d = %d", i, rec.Code)
+		}
+	}
+	if f.wallet.Calls() != calls {
+		t.Fatalf("payment status GET called the wallet %d times", f.wallet.Calls()-calls)
+	}
+
+	// The background poller records the payment; the next status read shows it.
 	f.wallet.Set(func(w *fakes.Wallet) { w.Settled = true })
+	if err := f.h.Services.Payments.CheckDue(ctx, false); err != nil {
+		t.Fatal(err)
+	}
 	rec = doRequest(f.r, http.MethodGet, statusURL, "")
 	body = rec.Body.String()
 	if rec.Code != http.StatusOK || !strings.Contains(body, "Paid") || !strings.Contains(body, "data-receipt-paid") {

@@ -11,17 +11,19 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// CheckPayment asks the wallet about one pending payment. It marks the payment
-// and its order paid in one transaction, so repeated or simultaneous checks
-// count a payment once. A second paid invoice for the same order sets
-// orders.overpaid. When the invoice expired unpaid the payment is marked
-// expired.
+// CheckPayment asks the wallet about one payment that is not paid yet. It
+// marks the payment and its order paid in one transaction, so repeated or
+// simultaneous checks count a payment once. A second paid invoice for the same
+// order sets orders.overpaid. When an invoice expired unpaid the payment is
+// marked expired, but the wallet keeps being asked until 24 hours after
+// creation: a payment the wallet reports late still counts from an expired
+// invoice.
 func (s *PaymentsService) CheckPayment(ctx context.Context, id uuid.UUID) (*Payment, error) {
 	payment, err := s.GetPayment(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	if payment.Status == PaymentPaid || payment.Status == PaymentExpired {
+	if payment.Status == PaymentPaid {
 		return payment, nil
 	}
 	raw, err := hex.DecodeString(payment.PaymentHash)
@@ -36,7 +38,7 @@ func (s *PaymentsService) CheckPayment(ctx context.Context, id uuid.UUID) (*Paym
 		return nil, err
 	}
 	if !paid {
-		if !now.Before(payment.ExpiresAt) {
+		if !now.Before(payment.ExpiresAt) && payment.Status == PaymentPending {
 			if _, err := s.pool.Exec(ctx,
 				`UPDATE payments SET status = 'expired' WHERE id = $1 AND status = 'pending'`, id); err != nil {
 				return nil, err
@@ -95,9 +97,10 @@ const (
 	PollMaxAge    = 24 * time.Hour
 )
 
-// CheckDue checks pending payments. old=false checks invoices under 5 minutes
-// old every few seconds; old=true checks the rest up to 24 hours old once a
-// minute (including a last check after expiry, so a late proof is not lost).
+// CheckDue checks payments that are not paid yet, expired ones included, so a
+// late proof from the wallet is never lost. old=false checks invoices under 5
+// minutes old every few seconds; old=true checks the rest up to 24 hours old
+// once a minute.
 func (s *PaymentsService) CheckDue(ctx context.Context, old bool) error {
 	now := s.now()
 	var (
@@ -107,13 +110,13 @@ func (s *PaymentsService) CheckDue(ctx context.Context, old bool) error {
 	if old {
 		rows, err = s.pool.Query(ctx, `
 			SELECT id FROM payments
-			WHERE status = 'pending' AND created_at <= $1 AND created_at > $2
+			WHERE status IN ('pending', 'expired') AND created_at <= $1 AND created_at > $2
 			ORDER BY created_at`,
 			now.Add(-InvoiceReuseWindow), now.Add(-PollMaxAge))
 	} else {
 		rows, err = s.pool.Query(ctx, `
 			SELECT id FROM payments
-			WHERE status = 'pending' AND created_at > $1
+			WHERE status IN ('pending', 'expired') AND created_at > $1
 			ORDER BY created_at`, now.Add(-InvoiceReuseWindow))
 	}
 	if err != nil {

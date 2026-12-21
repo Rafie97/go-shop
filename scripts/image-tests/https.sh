@@ -90,8 +90,18 @@ for i in $(seq 1 120); do
 done
 
 caddy_id="$(compose ps -q caddy)"
-http_port="$(compose port caddy 80 | head -n1 | sed 's/.*://')"
-https_port="$(compose port caddy 443 | head -n1 | sed 's/.*://')"
+http_port=""
+https_port=""
+for i in $(seq 1 60); do
+	http_port="$(compose port caddy 80 2>/dev/null | head -n1 | sed 's/.*://' || true)"
+	https_port="$(compose port caddy 443 2>/dev/null | head -n1 | sed 's/.*://' || true)"
+	if [ -n "$http_port" ] && [ "$http_port" != 0 ] && [ -n "$https_port" ] && [ "$https_port" != 0 ]; then
+		break
+	fi
+	http_port=""
+	https_port=""
+	sleep 1
+done
 [ -n "$http_port" ] && [ -n "$https_port" ] || fail "could not read Caddy host ports"
 
 for i in $(seq 1 60); do

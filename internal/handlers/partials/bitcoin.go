@@ -1,7 +1,6 @@
 package partials
 
 import (
-	"context"
 	"encoding/base64"
 	"log"
 	"net/http"
@@ -96,19 +95,14 @@ func (h *Handler) OrderPayment(w http.ResponseWriter, r *http.Request) {
 		pages.PaymentFallback().Render(r.Context(), w)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
-	defer cancel()
-	payment, err := h.Services.Payments.GetPayment(ctx, paymentID)
+	// This route only reads the database: the background poller is the one
+	// that asks the wallet, so a stream of status requests cannot flood it.
+	payment, err := h.Services.Payments.GetPayment(r.Context(), paymentID)
 	// One shopper cannot look at or pay another order's invoice: the payment
 	// must belong to the order named in the URL.
 	if err != nil || payment.OrderID == nil || *payment.OrderID != orderID {
 		pages.PaymentFallback().Render(r.Context(), w)
 		return
-	}
-	if payment.Status == services.PaymentPending {
-		if checked, err := h.Services.Payments.CheckPayment(ctx, paymentID); err == nil {
-			payment = checked
-		}
 	}
 	switch payment.Status {
 	case services.PaymentPaid:

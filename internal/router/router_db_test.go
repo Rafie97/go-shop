@@ -650,7 +650,7 @@ func TestAdminAllowedNetworks(t *testing.T) {
 		return rec.Code
 	}
 
-	for _, path := range []string{"/admin/login", "/admin", "/admin/users", "/setup"} {
+	for _, path := range []string{"/admin/login", "/admin", "/admin/users", "/setup", "/reset-owner"} {
 		if code := get(path, "192.168.1.50:1000", ""); code != http.StatusNotFound {
 			t.Fatalf("%s from shopper network = %d, want 404", path, code)
 		}

@@ -102,7 +102,7 @@ func securityHeaders(next http.Handler) http.Handler {
 
 // isAdminPath reports whether path is under /admin or /setup.
 func isAdminPath(path string) bool {
-	for _, prefix := range []string{"/admin", "/setup"} {
+	for _, prefix := range []string{"/admin", "/setup", "/reset-owner"} {
 		if path == prefix || strings.HasPrefix(path, prefix+"/") {
 			return true
 		}
@@ -206,14 +206,14 @@ var sensitiveRouteKeys = map[string]bool{}
 
 // sensitiveRouteLabels gives the confirmation page a friendly action name.
 var sensitiveRouteLabels = map[string]string{
-	"POST /admin/roles":             "create a role and its permissions",
-	"POST /admin/roles/{id}":        "change a role's name or permissions",
-	"POST /admin/roles/{id}/delete": "delete a role",
-	"POST /admin/roles/transfer":    "transfer ownership",
-	"POST /bitcoin/address":         "change the bitcoin address",
-	"POST /bitcoin/test":            "create a bitcoin test invoice",
-	"POST /bitcoin/test-paid":       "confirm the bitcoin test payment",
-	"POST /bitcoin/on":              "turn bitcoin on",
+	"POST /roles":             "create a role and its permissions",
+	"POST /roles/{id}":        "change a role's name or permissions",
+	"POST /roles/{id}/delete": "delete a role",
+	"POST /roles/transfer":    "transfer ownership",
+	"POST /bitcoin/address":   "change the bitcoin address",
+	"POST /bitcoin/test":      "create a bitcoin test invoice",
+	"POST /bitcoin/test-paid": "confirm the bitcoin test payment",
+	"POST /bitcoin/on":        "turn bitcoin on",
 }
 
 // requiresConfirm reports whether a protected admin route must go through the
@@ -282,7 +282,7 @@ func New(h *handlers.Handlers, guest *guestid.Signer) http.Handler {
 		})
 	}
 
-	// restrictAdmin hides /admin and /setup from client IPs outside
+	// restrictAdmin hides /admin, /setup and /reset-owner from client IPs outside
 	// ADMIN_ALLOWED_NETWORKS (404, as if the routes did not exist). The client
 	// IP is the trusted-proxy-aware one from reqinfo. It only helps when staff
 	// and shoppers are on different networks.

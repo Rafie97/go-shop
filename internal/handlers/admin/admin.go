@@ -191,6 +191,8 @@ func (h *Handler) loginCodeSubmit(w http.ResponseWriter, r *http.Request, challe
 		switch {
 		case errors.Is(err, auth.ErrInvalidCode):
 			admin.LoginCode(challenge, "Invalid code. Try again.").Render(r.Context(), w)
+		case errors.Is(err, auth.ErrCodeLocked):
+			admin.LoginCode(challenge, "Too many wrong codes. Wait a few minutes, then sign in again.").Render(r.Context(), w)
 		case errors.Is(err, auth.ErrChallengeInvalid):
 			admin.Login("Your sign-in expired. Enter your username and password again.").Render(r.Context(), w)
 		default:

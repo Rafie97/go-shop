@@ -48,6 +48,8 @@ func (h *Handler) ConfirmRequired(label string, next http.HandlerFunc) http.Hand
 				h.renderConfirm(w, r, label, r.PostForm, needCode, "Too many attempts right now. Wait a few seconds and try again.")
 			case errors.Is(err, auth.ErrReauthFailed):
 				h.renderConfirm(w, r, label, r.PostForm, needCode, "Wrong password or code.")
+			case errors.Is(err, auth.ErrCodeLocked):
+				h.renderConfirm(w, r, label, r.PostForm, needCode, "Too many wrong codes. Wait a few minutes and try again.")
 			default:
 				log.Printf("admin: confirming %q: %v", label, err)
 				http.Error(w, "Failed to confirm", http.StatusInternalServerError)

@@ -12,6 +12,7 @@ import (
 // app_settings keys for the owner's Lightning address.
 const (
 	settingBitcoinAddress    = "bitcoin_address"
+	settingBitcoinAddressAt  = "bitcoin_address_at"
 	settingBitcoinVerified   = "bitcoin_verified"
 	settingBitcoinEnabled    = "bitcoin_enabled"
 	settingBitcoinVerifiedAt = "bitcoin_verified_at"
@@ -30,8 +31,11 @@ var (
 
 // BitcoinSettings is the owner's Lightning address state. Shoppers may pay
 // only when Enabled and Verified are both true for the current address.
+// AddressAt is when the current address was saved; only a test invoice created
+// after that moment can confirm it.
 type BitcoinSettings struct {
 	Address    string
+	AddressAt  *time.Time
 	Verified   bool
 	Enabled    bool
 	VerifiedAt *time.Time
@@ -87,6 +91,9 @@ func readBitcoinRows(ctx context.Context, q rowQuerier) (*BitcoinSettings, error
 		Address:  values[settingBitcoinAddress],
 		Verified: values[settingBitcoinVerified] == "1",
 		Enabled:  values[settingBitcoinEnabled] == "1",
+	}
+	if parsed, err := time.Parse(time.RFC3339Nano, values[settingBitcoinAddressAt]); err == nil {
+		settings.AddressAt = &parsed
 	}
 	if parsed, err := time.Parse(time.RFC3339, values[settingBitcoinVerifiedAt]); err == nil {
 		settings.VerifiedAt = &parsed

@@ -31,6 +31,9 @@ type Auth struct {
 	appKey []byte
 	// now is the clock for authenticator checks (tests replace it).
 	now func() time.Time
+	// codes limits how many wrong authenticator and recovery codes one account
+	// may try before code entry is locked for a while.
+	codes *codeGuard
 	*Middleware
 }
 
@@ -42,6 +45,7 @@ func New(pool *pgxpool.Pool, sessionExpiry time.Duration) *Auth {
 		LoginGuard: NewLoginGuard(4, 3, 5, 500*time.Millisecond, 8*time.Second),
 		Middleware: NewMiddleware(sessions),
 		now:        time.Now,
+		codes:      newCodeGuard(),
 	}
 }
 

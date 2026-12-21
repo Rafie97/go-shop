@@ -47,10 +47,21 @@ step "Building the image with Compose"
 compose up -d --build
 
 app_id="$(compose ps -q app)"
-app_port="$(compose port app 8080 | head -n1 | sed 's/.*://')"
 
 step "Waiting for the app to report healthy"
 wait_healthy "$app_id"
+# Read the host port after the app is healthy: on a busy machine Docker may
+# not have published it yet right after "compose up" returns.
+app_port=""
+for i in $(seq 1 60); do
+	app_port="$(compose port app 8080 2>/dev/null | head -n1 | sed 's/.*://' || true)"
+	if [ -n "$app_port" ] && [ "$app_port" != 0 ]; then
+		break
+	fi
+	app_port=""
+	sleep 1
+done
+[ -n "$app_port" ] || { echo "could not read the app host port" >&2; compose logs app >&2 || true; exit 1; }
 curl -fsS "http://127.0.0.1:$app_port/api/health" | grep -q '"status":"ok"'
 
 step "Checking the container user"

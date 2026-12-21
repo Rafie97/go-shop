@@ -93,6 +93,8 @@ func (h *Handler) AuthenticatorConfirm(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.Is(err, auth.ErrInvalidCode):
 			h.renderAuthenticator(w, r, admin.AuthenticatorPageData{ErrorMsg: "That code did not match. Check the time on your phone and try again."})
+		case errors.Is(err, auth.ErrCodeLocked):
+			h.renderAuthenticator(w, r, admin.AuthenticatorPageData{ErrorMsg: "Too many wrong codes. Wait a few minutes and try again."})
 		case errors.Is(err, auth.ErrNoPendingLink):
 			h.renderAuthenticator(w, r, admin.AuthenticatorPageData{ErrorMsg: "There is no link in progress. Start again."})
 		default:

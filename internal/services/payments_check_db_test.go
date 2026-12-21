@@ -93,9 +93,10 @@ func TestCheckPaymentExpiresAndRejectsBadStoredHash(t *testing.T) {
 	if err != nil || expired.Status != services.PaymentExpired {
 		t.Fatalf("expired = %+v, %v", expired, err)
 	}
-	calls := f.wallet.Calls()
+	// An expired invoice is still checked, in case the wallet reports the
+	// payment late; while the wallet says unpaid it stays expired.
 	again, err := f.pay.CheckPayment(ctx, p.ID)
-	if err != nil || again.Status != services.PaymentExpired || f.wallet.Calls() != calls {
+	if err != nil || again.Status != services.PaymentExpired {
 		t.Fatalf("expired repeat = %+v, %v", again, err)
 	}
 	if o, _ := f.svc.Orders.Get(ctx, orderID); o.PaidAt != nil {

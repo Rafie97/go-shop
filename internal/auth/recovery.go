@@ -88,6 +88,9 @@ func (a *Auth) ConfirmLinking(ctx context.Context, userID uuid.UUID, code string
 	if len(a.appKey) == 0 {
 		return nil, errMissingAppKey
 	}
+	if a.codeLocked(userID, now) {
+		return nil, ErrCodeLocked
+	}
 	tx, err := a.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -114,7 +117,7 @@ func (a *Auth) ConfirmLinking(ctx context.Context, userID uuid.UUID, code string
 	}
 	step, ok := VerifyTOTP(secret, code, now, 0)
 	if !ok {
-		return nil, ErrInvalidCode
+		return nil, a.codeFailed(ctx, userID, now)
 	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE user_authenticators
@@ -132,6 +135,7 @@ func (a *Auth) ConfirmLinking(ctx context.Context, userID uuid.UUID, code string
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
+	a.codeSucceeded(userID)
 	return codes, nil
 }
 

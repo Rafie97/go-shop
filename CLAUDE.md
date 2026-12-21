@@ -82,7 +82,12 @@ details. Remove the mark when the feature lands.
   device cookie skips it. Sensitive actions use the shared "confirm it's you"
   step: the user's password and, when linked, an authenticator or recovery
   code, for one action only. Wrong codes wait in the login throttle, and a
-  known device uses its reserved lane. `server reset-owner` prints a one-time
+  known device uses its reserved lane. Codes have their own per-account limit:
+  after 5 wrong authenticator or recovery codes in a row, code entry (login
+  code step, confirm step and linking) is refused for 15 minutes, doubling
+  with each further lockout up to 24 hours; a right code clears the count, and
+  every lockout is recorded as `auth.code_lock` in the activity log.
+  `server reset-owner` prints a one-time
   link to set a new password and link a new app. The owner must link an
   authenticator before bitcoin can be turned on.
 - Guest identity: each browser gets a random guest ID in a server-signed
@@ -220,27 +225,33 @@ details. Remove the mark when the feature lands.
   per order and 200 unpaid invoices under 5 minutes old shop-wide, refuses
   orders that are paid, closed or over 24 hours old, marks the payment and
   order paid in one transaction (a second paid invoice sets `overpaid`), and
-  polls pending invoices every 3 seconds for 5 minutes then once a minute up
-  to 24 hours, starting at startup so a restart loses nothing. `internal/price`
+  polls every unpaid invoice, expired ones included, every 3 seconds for 5
+  minutes then once a minute up to 24 hours after creation, starting at
+  startup so a restart loses nothing: a proof the wallet reports late still
+  marks an expired invoice (and its order) paid. `internal/price`
   fetches USD/BTC from Coinbase and Kraken, caches for 60 seconds, refuses
   sources older than 10 minutes or more than 2% apart, and rounds sats up with
   exact rational math. `internal/safehttp` is the one client for outside URLs:
-  HTTPS only, public IPs only (private, loopback, link-local and IPv6-mapped
-  refused, all resolved addresses checked, checked again after every redirect),
+  HTTPS only, public IPs only (private, loopback, link-local, IPv6-mapped and
+  the IPv4-in-IPv6 ranges 64:ff9b::/96, 64:ff9b:1::/48 and 2002::/16 refused,
+  all resolved addresses checked, checked again after every redirect),
   5-second limit and 64 KiB reply cap; tests use `ForTests` with fakes in
   `internal/fakes`. `/admin/bitcoin` (owner, or any admin with `bitcoin_emergency`
   who may also turn bitcoin off at once with no code): the owner saves their
   Lightning address, gets a 1,000-sat test invoice, and confirms with their
   password and authenticator code that the money arrived; only then (and only
   after the wallet's proof) does "Pay with bitcoin" appear to shoppers. A
-  changed address needs a new test and every admin sees a banner for 7 days.
-  Only the owner can turn bitcoin back on. Shoppers' receipts (`POST
+  changed address needs a new test and every admin sees a banner for 7 days;
+  an old paid test invoice never re-verifies an address (only an invoice
+  created after the current address was saved does). Only the owner can turn
+  bitcoin back on. Shoppers' receipts (`POST
   /partials/receipts/detail`) show "Pay with bitcoin" only when bitcoin is on
   and a price is available; `POST /partials/orders/{id}/pay` (own rate limit,
   random order ID is the permission) makes or reuses an invoice and shows the
   dollar and sat amounts, a 5-minute countdown, QR code, "Open in wallet" and
   copy; `GET /partials/orders/{id}/payment` is polled with a plain `every 3s`
-  trigger, says "Paid" (and marks the browser's saved receipt paid) or, after
+  trigger, only reads the database (the background poller asks the wallet),
+  says "Paid" (and marks the browser's saved receipt paid) or, after
   5 minutes, hides the invoice and offers a new code. Inside the payment box
   `PaymentWaiting` replaces itself (`outerHTML`); expired/paid answers target
   `#bitcoin-pay` on the receipt. Wallet, price or bitcoin failures answer "pay
@@ -447,8 +458,9 @@ There is no sqlc (it was removed; services write SQL by hand).
     refuses to start when `PUBLIC_URL` is https and no trusted proxy is set
     (the redirect would loop).
   - `ADMIN_ALLOWED_NETWORKS` (optional comma-separated IPs/CIDRs). When set,
-    every `/admin` and `/setup` route (including `POST /admin/login` and
-    `POST /setup/admin`) returns 404 to client IPs outside these networks,
+    every `/admin`, `/setup` and `/reset-owner` route (including
+    `POST /admin/login`, `POST /setup/admin` and `POST /reset-owner`) returns
+    404 to client IPs outside these networks,
     judged by the trusted-proxy client IP (IPv4-mapped IPv6 is unmapped; an
     unknown client IP is denied). Empty means no restriction. It only helps
     when staff devices and shoppers are on different networks (for example

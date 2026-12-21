@@ -4,10 +4,23 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/rafa/go-shop/internal/services"
 )
+
+// bitcoinAddressChange names the activity-log action and old value for saving
+// an address. previous may be nil when nothing could be read.
+func bitcoinAddressChange(previous *services.BitcoinSettings, address string) (action, old string) {
+	if previous == nil {
+		return "bitcoin.address.set", ""
+	}
+	if previous.Address != "" && previous.Address != strings.TrimSpace(address) {
+		return "bitcoin.address.changed", previous.Address
+	}
+	return "bitcoin.address.set", previous.Address
+}
 
 // BitcoinAddress saves a new Lightning address. ConfirmRequired already asked
 // for the owner's password and code.
@@ -19,7 +32,12 @@ func (h *Handler) BitcoinAddress(w http.ResponseWriter, r *http.Request) {
 	if !h.requireOwnerAuthenticator(w, r) {
 		return
 	}
-	previous, _ := h.Services.Bitcoin.Get(r.Context())
+	previous, err := h.Services.Bitcoin.Get(r.Context())
+	if err != nil {
+		log.Printf("admin: loading bitcoin settings: %v", err)
+		http.Error(w, "Failed to save the address", http.StatusInternalServerError)
+		return
+	}
 	address := r.PostFormValue("address")
 	if _, err := h.Services.Bitcoin.SetAddress(r.Context(), address); err != nil {
 		if errors.Is(err, services.ErrBitcoinAddress) {
@@ -30,11 +48,8 @@ func (h *Handler) BitcoinAddress(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	action := "bitcoin.address.set"
-	if previous != nil && previous.Address != "" && previous.Address != address {
-		action = "bitcoin.address.changed"
-	}
-	h.logActivity(r, action, "bitcoin", previous.Address, address)
+	action, old := bitcoinAddressChange(previous, address)
+	h.logActivity(r, action, "bitcoin", old, strings.TrimSpace(address))
 	http.Redirect(w, r, "/admin/bitcoin?msg=saved", http.StatusSeeOther)
 }
 

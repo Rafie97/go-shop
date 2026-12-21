@@ -322,6 +322,53 @@ Questions:
 To check by hand:
 - A real wallet at a phone (phase 5 list).
 
+## Review fixes after step 6
+
+Commit: this commit on `overnight-build` (after the reviewer's findings).
+
+What was fixed, each with a test that failed first:
+- Expired invoices are checked again: `CheckPayment` keeps asking the wallet
+  about unpaid invoices, expired ones included, and marks them (and the order)
+  paid when the wallet proves a late payment; `CheckDue` polls `pending` and
+  `expired` invoices for 24 hours after creation. (`payments_expired_db_test.go`)
+- Per-account code limit: after 5 wrong authenticator or recovery codes in a
+  row, code entry is refused with `ErrCodeLocked` for 15 minutes, doubling
+  with each further lockout up to 24 hours; a right code clears the count and
+  each lockout is written to `activity_log` as `auth.code_lock`. Covers the
+  login code step, the confirm step and linking; the pages show a clear
+  message. (`codeguard_db_test.go`, `codeguard_test.go`, `codelock_db_test.go`)
+- `GET /partials/orders/{id}/payment` only reads the database; the poller asks
+  the wallet. 50 requests make no wallet call. (`bitcoin_shop_db_test.go`)
+- Confirm-page labels are keyed by the real route patterns (`POST /roles`), and
+  a test fails when an owner-only mutation has no friendly label.
+  (`confirm_labels_db_test.go`)
+- Confirming a test payment accepts only a test invoice created no earlier than
+  the current address was saved (`bitcoin_address_at`), so an old paid test
+  cannot re-verify an address changed away and back.
+  (`bitcoin_reverify_db_test.go`)
+- `BitcoinAddress` handles a failed settings read with 500 instead of a nil
+  dereference (`bitcoinAddressChange` helper + `bitcoin_dberror_db_test.go`).
+- `safehttp` also blocks `64:ff9b::/96`, `64:ff9b:1::/48` and `2002::/16`.
+- `/reset-owner` is covered by `ADMIN_ALLOWED_NETWORKS`.
+- `TestAdminSessionMutationRoutesHandleBadInput` was split into login/logout,
+  password, authenticator and bitcoin sweep tests so each stays well under 2
+  seconds. `scripts/image-tests/image.sh` and `https.sh` read host ports after
+  the containers are healthy, so `images` can run alongside other checks.
+- `.github/workflows/tests.yml` now also runs `browser`, `fuzz` and `images`.
+
+Checks (final state):
+- `scripts/test.sh`: all checks passed; coverage 17.7% all packages,
+  internal/auth 91.0% (above its 90% minimum). Slowest budgeted test unchanged.
+- `scripts/test.sh race`: race check passed; Slowest:
+  TestKnownDeviceLoginSurvivesGuessFlood 7.76s,
+  TestBitcoinAddressNeedsConfirmAndAuthenticator 0.92s,
+  TestResetOwnerThroughRouter 0.83s. The split sweep tests and the login sweep
+  (0.51s with a fast login guard) are no longer among the slowest.
+- `scripts/test.sh browser`, `fuzz` and `images` run at the same time:
+  browser 118 passed, 0 failed; fuzz checks passed; images passed
+  (image + HTTPS checks, NixOS skipped without /dev/kvm) alongside the other
+  two runs, which used to fail.
+
 ## Run status
 
-Steps 4, 5 and 6 are Done and committed on `overnight-build` (commits 435b208, abca6a1, 0e06a20). Steps 7 (refunds), 8 (refund wallet), 9 (installer, backups, updates) and 10 (CLAUDE.md check) are Not started: this unattended run reached the agent's context limit after step 6 with every check passing and a clean working tree. Continue them with the same prompt, naming step 7 first.
+Steps 4, 5 and 6 are Done and committed on `overnight-build` (commits 435b208, abca6a1, 0e06a20). The reviewer's findings after step 6 are fixed in the "Review fixes after step 6" commit above, with `.github/workflows/tests.yml` now running all, race, browser, fuzz and images. Steps 7 (refunds), 8 (refund wallet), 9 (installer, backups, updates) and 10 (CLAUDE.md check) are Not started: this session ran out of context after the review fixes, with every check passing and a clean working tree. Continue them in a fresh task with the same prompt, naming step 7 first.

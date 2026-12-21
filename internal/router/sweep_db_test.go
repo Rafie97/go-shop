@@ -232,6 +232,8 @@ func TestAdminGetRoutesHandleBadInputAndLoginRedirects(t *testing.T) {
 func sweepAdminMutations(t *testing.T, want func(string) bool) {
 	t.Helper()
 	h, raw, strict, _ := newSweepRouter(t)
+	// Bad login inputs should not wait out real failure delays in a sweep.
+	h.Auth.LoginGuard = auth.NewLoginGuard(4, 3, 5, time.Millisecond, 2*time.Millisecond)
 	ownerID := seedOwner(t, h)
 	token := mustSession(t, h, ownerID)
 
@@ -276,7 +278,9 @@ var adminMutationGroups = [][]string{
 	{"/admin/inventory", "/admin/promos", "/admin/map", "/admin/recipes"},
 	{"/admin/users", "/admin/roles"},
 	{"/admin/orders", "/admin/reviews"},
-	{"/admin/login", "/admin/logout", "/admin/password", "/admin/authenticator"},
+	{"/admin/login", "/admin/logout"},
+	{"/admin/password"},
+	{"/admin/authenticator"},
 	{"/admin/bitcoin"},
 }
 
@@ -303,12 +307,20 @@ func TestAdminOrderAndReviewMutationRoutesHandleBadInput(t *testing.T) {
 	sweepAdminMutations(t, matchPrefixes(adminMutationGroups[2]))
 }
 
-func TestAdminSessionMutationRoutesHandleBadInput(t *testing.T) {
+func TestAdminLoginMutationRoutesHandleBadInput(t *testing.T) {
 	sweepAdminMutations(t, matchPrefixes(adminMutationGroups[3]))
 }
 
-func TestAdminBitcoinMutationRoutesHandleBadInput(t *testing.T) {
+func TestAdminPasswordMutationRoutesHandleBadInput(t *testing.T) {
 	sweepAdminMutations(t, matchPrefixes(adminMutationGroups[4]))
+}
+
+func TestAdminAuthenticatorMutationRoutesHandleBadInput(t *testing.T) {
+	sweepAdminMutations(t, matchPrefixes(adminMutationGroups[5]))
+}
+
+func TestAdminBitcoinMutationRoutesHandleBadInput(t *testing.T) {
+	sweepAdminMutations(t, matchPrefixes(adminMutationGroups[6]))
 }
 
 // TestEveryGetRouteLeavesTheDatabaseUnchanged walks every GET route with a
