@@ -26,6 +26,29 @@ built. Run both phases before plan 10, phase 2, so all later work uses them.
 Each command starts its own containers and removes them, even after a failure
 or Ctrl+C. Nothing uses the development database.
 
+## Limits
+
+Tests stay small and quick, so two commands can run at once and the everyday
+command stays near a minute. `scripts/test.sh` enforces the first three.
+
+- **Time.** Each top-level Go test finishes in 2 seconds, five times that under
+  the race detector. A test that must wait longer gets a line in
+  `scripts/test-budgets.txt` with its limit and the reason. That list should
+  shrink, not grow. Each package times out after 2 minutes, the race run after
+  10, and each browser page test after 10 seconds.
+- **Machine.** Each command uses at most half the CPUs. The test Postgres gets
+  1 GiB of memory and 512 MiB of disk, and the race container 4 GiB.
+- **Two runs at once.** Containers have names unique to the run, and only one
+  run writes the generated templates at a time. Never use a fixed port or a
+  fixed container name.
+- **Scope.** A test uses only its own schema from `internal/testdb`, its own
+  `t.TempDir()`, and fakes listening on `127.0.0.1:0`. It never reads or
+  writes the repository, the development database or the network outside the
+  machine, and it never changes global state without undoing it in
+  `t.Cleanup`.
+- **One thing each.** A test checks one behaviour. Shared setup goes in a
+  helper, not in a longer test.
+
 ## Rules for every test
 
 1. A bug fix starts with a test that fails. Run it, see it fail, then fix.
@@ -37,7 +60,9 @@ or Ctrl+C. Nothing uses the development database.
 5. Anything that changes money, orders or owners gets a test where two requests
    arrive at once, and a test where the server stops halfway.
 6. A test that fails now and then is a bug. Fix it or the code; do not retry it.
-7. Tests run with cheap password hashing (the `testcost` build tag). Name a test
+7. Keep to the limits above. A slow test is a bug, like a test that fails now
+   and then.
+8. Tests run with cheap password hashing (the `testcost` build tag). Name a test
    that needs the real cost `TestProductionCost…` and give its file
    `//go:build !testcost`.
 

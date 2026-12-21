@@ -6,7 +6,9 @@
 #   scripts/test.sh go ./internal/router   only go test, with any go test arguments
 #
 # Needs Docker. The tests use their own Postgres container, which is removed at
-# the end, so they never touch the development database.
+# the end, so they never touch the development database. Two runs can go at
+# once: each uses at most half the CPUs, and every test has a time limit
+# (scripts/test-budget.js).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -27,15 +29,26 @@ esac
 
 step() { printf '\n== %s\n' "$*"; }
 
+# Half the CPUs, at least 2, so a second run or the race check has room.
+half=$(($(nproc 2>/dev/null || echo 4) / 2))
+[ "$half" -lt 2 ] && half=2
+lock=".git/goshop-test-generate.lock"
+
 db="goshop-test-$$"
-trap 'docker rm -f "$db-race" "$db" >/dev/null 2>&1 || true' EXIT
+cleanup() {
+	docker rm -f "$db-race" "$db" >/dev/null 2>&1 || true
+	[ -n "${locked:-}" ] && rmdir "$lock" 2>/dev/null
+	[ -n "${logs:-}" ] && rm -rf "$logs"
+	return 0
+}
+trap cleanup EXIT
 trap 'exit 130' INT TERM
 
 step "Starting a throwaway Postgres"
 # Durability is off: the data lives in memory and is thrown away.
-docker run -d --rm --name "$db" --label goshop-test -p 127.0.0.1::5432 \
+docker run -d --rm --name "$db" --label goshop-test -p 127.0.0.1::5432 --memory 1g \
 	-e POSTGRES_USER=goshop -e POSTGRES_PASSWORD=goshop -e POSTGRES_DB=goshop \
-	--tmpfs //var/lib/postgresql/data postgres:16-alpine \
+	--tmpfs //var/lib/postgresql/data:size=512m postgres:16-alpine \
 	-c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_connections=300 >/dev/null
 for i in $(seq 1 60); do
 	# Over TCP, because the image's first-run server listens on a socket only.
@@ -47,12 +60,21 @@ port="$(docker port "$db" 5432/tcp | head -n1 | sed 's/.*://')"
 export TEST_DATABASE_URL="postgres://goshop:goshop@127.0.0.1:$port/goshop?sslmode=disable"
 
 if [ "$mode" = go ]; then
-	go test -tags testcost -count=1 "$@"
+	go test -tags testcost -p "$half" -count=1 "$@"
 	exit
 fi
 
 step "Generating templates"
+# One run at a time writes the generated files, so another run never compiles
+# a half-written one.
+for i in $(seq 1 120); do
+	mkdir "$lock" 2>/dev/null && { locked=1; break; }
+	[ "$i" = 120 ] && { echo "Another run has held $lock for 2 minutes; remove it if no run is going" >&2; exit 1; }
+	sleep 1
+done
 go run github.com/a-h/templ/cmd/templ generate
+rmdir "$lock"
+locked=
 
 if [ "$mode" = race ]; then
 	step "Go tests with the race detector"
@@ -60,11 +82,15 @@ if [ "$mode" = race ]; then
 	# Detached, then "wait": an attached "docker run" can hang on Docker Desktop
 	# after the container has ended, which would hide the result.
 	MSYS_NO_PATHCONV=1 docker run -d --name "$db-race" --label goshop-test --network "container:$db" \
+		--cpus "$half" --memory 4g \
 		-v "$here:/src" -w /src -v goshop-test-cache:/root/.cache/go-build \
 		-e TEST_DATABASE_URL="postgres://goshop:goshop@127.0.0.1:5432/goshop?sslmode=disable" \
-		golang:1.23 go test -race -tags testcost -count=1 -timeout 15m "$@" ./... >/dev/null
+		golang:1.23 go test -json -race -tags testcost -p "$half" -count=1 -timeout 10m "$@" ./... >/dev/null
 	status="$(docker wait "$db-race")"
-	docker logs "$db-race" 2>&1
+	logs="$(mktemp -d)"
+	docker logs "$db-race" >"$logs/race" 2>&1
+	# The race detector makes code about five times slower.
+	node scripts/test-budget.js "$logs/race" 5 || status=1
 	if [ "$status" != 0 ]; then
 		step "Race check failed"
 		exit 1
@@ -76,15 +102,21 @@ fi
 # These do not depend on each other, so they run at the same time. Each one's
 # output is printed whole when it ends.
 logs="$(mktemp -d)"
-trap 'docker rm -f "$db-race" "$db" >/dev/null 2>&1 || true; rm -rf "$logs"' EXIT
 (go vet ./... && go build -o "$logs/server" ./cmd/server) >"$logs/vet" 2>&1 &
 vet=$!
 node --test scripts/js-tests/*.test.js >"$logs/js" 2>&1 &
 js=$!
 # testcost makes password hashing cheap. The production cost has its own tests.
-go test -tags testcost -count=1 -timeout 15m ./... >"$logs/go" 2>&1 &
+gotests() { # log name, go test arguments
+	local name="$1" status=0
+	shift
+	go test -json -p "$half" -count=1 -timeout 2m "$@" >"$logs/$name.json" 2>&1 || status=1
+	node scripts/test-budget.js "$logs/$name.json" >"$logs/$name" 2>&1 || status=1
+	return "$status"
+}
+gotests go -tags testcost ./... &
 gotest=$!
-go test -count=1 -run "^TestProductionCost" ./internal/auth >"$logs/cost" 2>&1 &
+gotests cost -run "^TestProductionCost" ./internal/auth &
 cost=$!
 
 failed=0

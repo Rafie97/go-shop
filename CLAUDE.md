@@ -426,6 +426,11 @@ from 12 to 4 so they run quickly. Never build the server with that tag. Tests
 that need the real cost have `//go:build !testcost` and a name starting with
 `TestProductionCost`; the script runs them separately.
 
+Each top-level Go test must finish in 2 seconds (10 under the race
+detector); the few exceptions are listed in `scripts/test-budgets.txt`. A
+test uses only its own schema, temp directory and fakes on `127.0.0.1:0`,
+so two runs of the script can go at once.
+
 Test rules: a bug fix starts with a test that fails. Wrap routers in
 `testhttp.Strict`, which fails when a header is set too late to reach the
 browser. Use fakes, never real outside services. The full rules and the coming

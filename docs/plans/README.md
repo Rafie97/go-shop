@@ -49,8 +49,8 @@ Before you start:
    that can be undone, write it under "Questions" in `PROGRESS.md`, and go on. If
    only breaking a decision in "What Go Shop is" would finish a part, leave that
    part out and say so.
-2. **Commit only when every check passes.** Never skip, delete or weaken a test to
-   get there. After three different attempts at one problem, take out the broken
+2. **Commit only when every check passes.** Never skip, delete or weaken a test,
+   or raise a time limit in `scripts/test-budgets.txt`, to get there. After three different attempts at one problem, take out the broken
    part, mark the step "Partly done", and describe what is missing.
 3. **Go on past a problem only where it is safe.** Mark a step "Blocked" if it
    needs something missing from an earlier one. Steps 5 to 9 need step 4, steps 6
