@@ -6,7 +6,10 @@ built. Run both phases before plan 10, phase 2, so all later work uses them.
 ## Goal
 
 - Every check runs on the developer's machine, in containers that are thrown
-  away. No GitHub Actions or other paid service.
+  away. GitHub Actions runs `scripts/test.sh` and `race` on `main` and on pull
+  requests. It is free for this public repository, and nothing depends on it.
+  When a new command such as `fuzz` or `browser` exists, add it to the
+  workflow's list of checks if it finishes within 15 minutes.
 - One command runs the everyday checks in about a minute. Slower checks have
   their own commands and run before a release.
 - A bug in money, permissions or stock prices fails a test before a person

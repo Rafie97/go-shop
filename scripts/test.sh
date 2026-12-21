@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run every check on this machine. Nothing runs on GitHub.
+# Run every check on this machine. GitHub Actions runs this same script.
 #
 #   scripts/test.sh                        everything: templ, vet, build, Go and browser-side tests
 #   scripts/test.sh race                   the Go tests again with the race detector, in a container
@@ -46,9 +46,9 @@ trap 'exit 130' INT TERM
 
 step "Starting a throwaway Postgres"
 # Durability is off: the data lives in memory and is thrown away.
-docker run -d --rm --name "$db" --label goshop-test -p 127.0.0.1::5432 --memory 1g \
+MSYS_NO_PATHCONV=1 docker run -d --rm --name "$db" --label goshop-test -p 127.0.0.1::5432 --memory 1g \
 	-e POSTGRES_USER=goshop -e POSTGRES_PASSWORD=goshop -e POSTGRES_DB=goshop \
-	--tmpfs //var/lib/postgresql/data:size=512m postgres:16-alpine \
+	--tmpfs /var/lib/postgresql/data:size=512m postgres:16-alpine \
 	-c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_connections=300 >/dev/null
 for i in $(seq 1 60); do
 	# Over TCP, because the image's first-run server listens on a socket only.

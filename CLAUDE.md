@@ -415,8 +415,11 @@ Browser-side lifecycle tests (no npm dependencies, Node 18+):
 `node --test scripts/js-tests/*.test.js` loads `static/js/scanner.js` and
 `static/js/store.js` into a tiny fake DOM.
 
-All tests run on the developer's machine. There is no GitHub Actions workflow;
-do not add one. `scripts/test.sh` sets `TEST_DATABASE_URL` to its throwaway
+Every test runs on the developer's machine. GitHub Actions
+(`.github/workflows/tests.yml`) runs `scripts/test.sh` and `race` on pushes to
+`main` and on pull requests, with the same script; keep it that way, so a
+check that passes locally passes there. Pin each action to a commit, keep
+`permissions: contents: read`, and never use `pull_request_target` or secrets. `scripts/test.sh` sets `TEST_DATABASE_URL` to its throwaway
 database. A plain `go test ./...` skips the DB-backed tests without it; never
 point it at the development database. Each DB-backed test gets its own schema
 from `internal/testdb`.

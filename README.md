@@ -20,4 +20,4 @@ Windows: `powershell -ExecutionPolicy Bypass -File scripts\dev-windows.ps1`.
 
 Tests: `scripts/test.sh` (or `make test`). It needs Docker and Node, and runs
 everything on your machine against a throwaway database. `scripts/test.sh race`
-adds the race detector.
+adds the race detector. GitHub Actions runs both on `main` and on pull requests.
