@@ -226,9 +226,12 @@ details. Remove the mark when the feature lands.
   orders that are paid, closed or over 24 hours old, marks the payment and
   order paid in one transaction (a second paid invoice sets `overpaid`), and
   polls every unpaid invoice, expired ones included, every 3 seconds for 5
-  minutes then once a minute up to 24 hours after creation, starting at
-  startup so a restart loses nothing: a proof the wallet reports late still
-  marks an expired invoice (and its order) paid. `internal/price`
+  minutes, then at most every 10 minutes until it is an hour old and at most
+  once an hour up to 24 hours after creation (the slow pass runs every minute
+  and compares `payments.checked_at`, the time of the last wallet check), so an
+  abandoned invoice costs at most 30 wallet checks after its first 5 minutes;
+  it starts at startup so a restart loses nothing: a proof the wallet reports
+  late still marks an expired invoice (and its order) paid. `internal/price`
   fetches USD/BTC from Coinbase and Kraken, caches for 60 seconds, refuses
   sources older than 10 minutes or more than 2% apart, and rounds sats up with
   exact rational math. `internal/safehttp` is the one client for outside URLs:

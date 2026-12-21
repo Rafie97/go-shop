@@ -369,6 +369,24 @@ Checks (final state):
   (image + HTTPS checks, NixOS skipped without /dev/kvm) alongside the other
   two runs, which used to fail.
 
+## Abandoned invoice check backoff
+
+Commit: this change on `overnight-build`.
+
+What was built:
+- `payments.checked_at` (nullable) in `db/schema.sql` and `internal/db/conn.go`
+  (`ALTER TABLE payments ADD COLUMN IF NOT EXISTS checked_at TIMESTAMPTZ`).
+- `CheckPayment` records the attempt in `checked_at` before asking the wallet.
+- `CheckDue(ctx, true)` only picks invoices whose `checked_at` is old enough:
+  every 10 minutes until the invoice is an hour old, then once an hour, up to
+  24 hours after creation. The 3-second fast pass for the first 5 minutes is
+  unchanged. A late proof still marks the invoice and its order paid.
+- Tests with the injected clock: one abandoned invoice makes 28 wallet calls
+  after its first 5 minutes over 24 hours (20 to 30 allowed), `checked_at` holds
+  the last check time, and a proof the wallet first reports at hour 3 marks the
+  expired invoice and its order paid (`payments_schedule_db_test.go`).
+- `CLAUDE.md` polling description updated.
+
 ## Run status
 
 Steps 4, 5 and 6 are Done and committed on `overnight-build` (commits 435b208, abca6a1, 0e06a20). The reviewer's findings after step 6 are fixed in the "Review fixes after step 6" commit above, with `.github/workflows/tests.yml` now running all, race, browser, fuzz and images. Steps 7 (refunds), 8 (refund wallet), 9 (installer, backups, updates) and 10 (CLAUDE.md check) are Not started: this session ran out of context after the review fixes, with every check passing and a clean working tree. Continue them in a fresh task with the same prompt, naming step 7 first.

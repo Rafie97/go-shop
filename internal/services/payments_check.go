@@ -33,6 +33,12 @@ func (s *PaymentsService) CheckPayment(ctx context.Context, id uuid.UUID) (*Paym
 	var hash [32]byte
 	copy(hash[:], raw)
 	now := s.now()
+	// Record the attempt before asking the wallet, so a wallet error still
+	// counts as a check and the backoff schedule holds.
+	if _, err := s.pool.Exec(ctx,
+		`UPDATE payments SET checked_at = $2 WHERE id = $1 AND status <> 'paid'`, id, now); err != nil {
+		return nil, err
+	}
 	paid, err := s.Wallet.CheckPayment(ctx, payment.VerifyURL, hash)
 	if err != nil {
 		return nil, err
@@ -94,13 +100,17 @@ func (s *PaymentsService) CheckPayment(ctx context.Context, id uuid.UUID) (*Paym
 const (
 	PollFastEvery = 3 * time.Second
 	PollSlowEvery = time.Minute
+	PollWarmEvery = 10 * time.Minute
+	PollColdEvery = time.Hour
+	PollWarmAge   = time.Hour
 	PollMaxAge    = 24 * time.Hour
 )
 
 // CheckDue checks payments that are not paid yet, expired ones included, so a
 // late proof from the wallet is never lost. old=false checks invoices under 5
-// minutes old every few seconds; old=true checks the rest up to 24 hours old
-// once a minute.
+// minutes old every few seconds. old=true checks the rest up to 24 hours old
+// only when checked_at is old enough: every 10 minutes until the invoice is an
+// hour old, then once an hour.
 func (s *PaymentsService) CheckDue(ctx context.Context, old bool) error {
 	now := s.now()
 	var (
@@ -111,8 +121,12 @@ func (s *PaymentsService) CheckDue(ctx context.Context, old bool) error {
 		rows, err = s.pool.Query(ctx, `
 			SELECT id FROM payments
 			WHERE status IN ('pending', 'expired') AND created_at <= $1 AND created_at > $2
+			  AND (checked_at IS NULL
+			       OR (created_at > $3 AND checked_at <= $4)
+			       OR (created_at <= $3 AND checked_at <= $5))
 			ORDER BY created_at`,
-			now.Add(-InvoiceReuseWindow), now.Add(-PollMaxAge))
+			now.Add(-InvoiceReuseWindow), now.Add(-PollMaxAge),
+			now.Add(-PollWarmAge), now.Add(-PollWarmEvery), now.Add(-PollColdEvery))
 	} else {
 		rows, err = s.pool.Query(ctx, `
 			SELECT id FROM payments
@@ -149,9 +163,10 @@ func (s *PaymentsService) CheckDue(ctx context.Context, old bool) error {
 }
 
 // StartPoller checks pending payments until ctx is done: new invoices every
-// few seconds for 5 minutes, older ones once a minute until they expire, for
-// 24 hours at most. It checks once at startup so payments made before a
-// restart are still recorded.
+// few seconds for 5 minutes, older ones every 10 minutes until an hour old and
+// once an hour after that, for 24 hours at most. The slow pass runs every
+// minute and only asks the wallet about invoices that are due. It checks once
+// at startup so payments made before a restart are still recorded.
 func (s *PaymentsService) StartPoller(ctx context.Context) {
 	fast, slow := s.PollFast, s.PollSlow
 	if fast <= 0 {
