@@ -173,10 +173,11 @@ Update it in the same commit, and say only what the code now does:
 
 ## Verify
 
-Run in every phase: `make generate`, `go vet ./...`, the Go tests with
-`TEST_DATABASE_URL`, and the browser tests.
+Run `scripts/test.sh` while working, and `race`, `browser` and `fuzz` at the end
+of every phase. Follow the rules in [plan 11](11-tests.md). Reach 90% coverage
+in the permission and authenticator code.
 
-The tests must prove that:
+**Phase 1: permissions** (done)
 
 - Every role is refused every route outside its permissions, including when the
   request is made by hand.
@@ -187,8 +188,33 @@ The tests must prove that:
 - No stored permission grants an owner-only action.
 - The database refuses a second owner, and two transfers at once leave one.
 - The owner cannot be disabled, demoted or removed.
-- A sensitive action fails with only a password, with an old code and with a
-  reused code.
 - Upgrading a store with several admins leaves exactly one owner and locks
   nobody out.
-- The helper refuses any request other than its two.
+
+**Phase 2: the authenticator**
+
+- The codes match every example in RFC 6238.
+- A sensitive action fails with only a password, only a code, an old code, a
+  future code and a code already used.
+- Two requests with the same code at once: one passes.
+- A code for one action cannot confirm a different one.
+- Walk every owner-only route that the plan lists as sensitive, and fail if one
+  accepts a request without a confirmation. A new sensitive route must not be
+  able to skip this.
+- Guessing codes gets slower and cannot lock out the owner on a known device.
+- A recovery code works once. Making new ones cancels the old ones.
+- `reset-owner` links work once, expire, and end every old session.
+- Neither the stored secret nor any code appears in a page, a log or the
+  activity log. The secret's QR code shows only while linking.
+- In the browser: link the app, log in from a second device, and change a role
+  with a code.
+
+**Phase 3: server controls**
+
+- The helper refuses anything other than its two requests, including extra
+  fields, odd text and a request written straight into the database by the app.
+- Two clicks on "Update" run one update.
+- A backup that fails or fills the disk is reported, and older ones are kept.
+- Only the 14 newest nightly backups remain.
+- The app's container cannot reach Docker or the backup files.
+- The helper's failure never stops the shop.

@@ -14,11 +14,9 @@ dev:
 build: generate
 	CGO_ENABLED=0 go build -ldflags="-s -w" -o bin/server ./cmd/server
 
-# Run tests (DB-backed tests skip unless TEST_DATABASE_URL is set; the JS
-# lifecycle tests run when node is installed)
+# Run every check against a throwaway Postgres container (needs Docker and Node)
 test:
-	go test ./...
-	@if command -v node > /dev/null; then node --test scripts/js-tests/*.test.js; fi
+	bash scripts/test.sh
 
 # Generate templ code with the templ version pinned in go.mod (vendored via
 # internal/tools), so it always matches the vendored templ runtime.

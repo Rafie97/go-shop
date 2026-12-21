@@ -297,11 +297,13 @@ After this phase an owner can take bitcoin.
 5. Build plan 10's phase 3 here: the helper, nightly backups, updates from the
    admin app and `./install.sh reset-owner`.
 6. NixOS: add a `duckdns` option and the same `reset-owner` command.
-7. Add a GitHub Actions workflow that runs the tests and publishes the app and
-   Caddy images for amd64 and arm64. The installer downloads them, or builds
-   from source if it cannot.
-8. Test `install.sh` on a clean Debian and a clean Ubuntu machine, then run it
-   a second time and check that nothing was lost.
+7. Add `scripts/release.sh`, which the maintainer runs on their own machine. It
+   stops unless the branch is `main`, nothing is uncommitted, and every command
+   in plan 11 passes. Then it builds the app and Caddy images for amd64 and
+   arm64, uploads them with the maintainer's own login, and records their
+   digests in a release file. The installer downloads images by digest, or
+   builds from source if it cannot.
+8. Add `scripts/test.sh install` with the installer tests in "Verify".
 
 ### Documents, in every phase
 
@@ -326,36 +328,92 @@ address, update, and restore on a new server.
 
 ## Verify
 
-Run in every phase: `make generate`, `go vet ./...`, the Go tests with
-`TEST_DATABASE_URL`, and the browser tests. Use a fake wallet service and a fake
-price feed, never real money.
+Run `scripts/test.sh` while working, and `race`, `browser` and `fuzz` at the end
+of every phase. Follow the rules in [plan 11](11-tests.md). Everything runs on
+the developer's machine with fakes, never with real money. Reach 90% coverage
+in the payment and refund code.
 
-The tests must prove that:
+**The fakes.** Phase 1 adds a fake wallet service and a fake price feed to
+`internal/fakes`. Phase 4 adds a fake NWC relay and wallet. Each can be told to
+be slow, go down, send bad data, send the wrong amount, lie about being paid,
+and answer twice.
+
+**Phase 1: invoices and payments**
 
 - Paying twice, checking repeatedly and restarting each record a payment once.
-- A reply with no secret, or with the wrong one, never marks an order paid.
-- An invoice for the wrong amount is never shown to a shopper.
-- A payment that arrives after the shopper leaves, or after the address
-  changes, still marks the order paid.
-- The shopper is sent to the till when the wallet service or the price feed is
-  down or slow.
+- Only a secret that matches the invoice marks an order paid. Try no secret, a
+  wrong one, one from another order, and `settled: true` alone.
+- An invoice is refused if its amount, network or expiry is wrong.
+- The invoice decoder passes every example in the BOLT11 spec, valid and
+  invalid, and survives fuzzing.
+- A payment still counts if it arrives after the shopper leaves, after 5
+  minutes, after a restart, or after the address changes.
+- Dollars convert to sats correctly at extreme prices, always rounded up.
+- No quote is given when a price source is down, old, zero, negative, not a
+  number, or 2% away from the other.
+- The wallet client refuses private, loopback, link-local and IPv6-mapped
+  addresses, including when a name resolves to a public address first and a
+  private one second, and after a redirect.
+- It gives up on slow and oversized replies.
+- The limits of 5 invoices per order and 200 per shop hold under 50 requests at
+  once.
+
+**Phase 2: the screens**
+
 - A shopper, a manager, an admin, and an owner without an authenticator code
   cannot change a tested address.
-- The server refuses wallet URLs that point inside the LAN, from owners and
-  from shoppers.
-- Nobody can pass a limit that applies to them, even by opening several refunds at once or
-  by changing the request.
-- A refund is sent once, even after a crash at any step, and a refund wallet over
-  the balance cap is refused.
-- Two staff acting at once cannot refund an order for more than was paid.
-- A shopper cannot name a refund address before staff open a refund, or for
-  someone else's order.
-- Running the installer twice keeps every password and order.
+- "Pay with bitcoin" is hidden until the test payment passes, and when the
+  wallet, the price or bitcoin itself is off.
+- One shopper cannot see or pay for another's order by guessing its ID.
+- In the browser: pay, watch the page change to "Paid", and see it on the
+  receipt after a reload. Let the countdown end and get a new code. Close the
+  page, pay, and reopen it.
+- A wallet or price failure at any step shows "pay at the till", never an error
+  page.
 
-Then, with the owner present and a few dollars of real bitcoin: install from
-nothing, set an address, connect a refund wallet, pay an order from a phone,
-refund part of it, and change the address with an authenticator code. Test at
-least three wallets from the list, and correct the list.
+**Phase 3: refunds**
+
+- Two staff acting at once cannot refund more than was paid. Try it with many
+  small refunds and with one large one.
+- Nobody can pass a limit that applies to them, by opening several refunds at
+  once, changing the request, or working across midnight.
+- A shopper cannot name an address before staff open a refund, after it closes,
+  or for someone else's order.
+- An invoice that has the wrong amount or is about to expire is refused.
+- Refunding dollars works when the bitcoin price has doubled or halved.
+
+**Phase 4: the refund wallet**
+
+- A refund is sent once. Stop the server before sending, during sending, and
+  after sending but before saving, then restart it.
+- A lost reply, a late reply and a repeated reply never cause a second payment.
+- A forged reply, one with the wrong signature, and one for another request are
+  ignored.
+- A wallet over the balance cap is refused at setup and before each refund.
+- The connection never appears in a page, a log, an error or the activity log.
+- Permission removed between opening and paying a refund stops the payment.
+
+**Phase 5: the installer**
+
+Run these inside throwaway Debian and Ubuntu containers that have their own
+Docker:
+
+- Installing from nothing ends with a working setup link.
+- Installing again keeps every password, order and setting.
+- Stopping the installer after each step, then running it again, finishes the
+  job.
+- Missing Docker, a used port, no internet, a wrong DuckDNS token and a full disk
+  each give a message that says what to do.
+- An update that does not report healthy returns to the old version with its
+  data.
+- A backup restores onto a second, empty server with every order and login.
+- Secret files can be read only by the service that needs them, and no secret
+  appears in the installer's output or the logs.
+
+**By hand, with the owner present** and a few dollars of real bitcoin: install
+from nothing, set an address, connect a refund wallet, pay an order from a
+phone, refund part of it, and change the address with an authenticator code.
+Test at least three wallets from the list, and correct the list.
 
 ## Not included
 
@@ -370,6 +428,6 @@ adds NWC, it could also accept those.
    inviting people to install it. MIT is short and lets anyone do nearly
    anything. AGPL makes people who change the code and offer it over a network
    share their changes. Both disclaim any warranty.
-2. **Published images.** Phase 5 publishes images from this GitHub repo. The
-   alternative is building on each store's server, which is slower and needs
-   more memory.
+2. **Published images.** The maintainer builds and uploads images with
+   `scripts/release.sh`, with no paid build service. The alternative is building
+   on each store's server, which is slower and needs more memory.

@@ -18,5 +18,6 @@ DATABASE_URL="postgres://goshop:goshop@localhost:5432/goshop?sslmode=disable" go
 
 Windows: `powershell -ExecutionPolicy Bypass -File scripts\dev-windows.ps1`.
 
-Tests: `make test` (set `TEST_DATABASE_URL` to the dev database to include
-the DB-backed tests).
+Tests: `scripts/test.sh` (or `make test`). It needs Docker and Node, and runs
+everything on your machine against a throwaway database. `scripts/test.sh race`
+adds the race detector.

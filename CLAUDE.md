@@ -22,7 +22,8 @@ changes it.
 ## What Go Shop is
 
 These are decisions, not suggestions. If a task seems to need breaking one,
-stop and ask. Items marked *planned* are decided but not built; the plan has the
+stop and ask, or in an unattended run leave that part out and record it. Items
+marked *planned* are decided but not built; the plan has the
 details. Remove the mark when the feature lands.
 
 1. **Open source software that each store runs for itself.** The project
@@ -44,9 +45,9 @@ details. Remove the mark when the feature lands.
 7. **Go Shop never runs a wallet** (*planned*, plan 09). Owners bring their
    own. The shop knows only the main wallet's address and can never spend from
    it. Refunds come from a second, small wallet with a balance cap.
-8. **One owner, then roles.** The owner alone creates roles
-   and changes permissions. Everyone else has fewer permissions than the owner,
-   and nobody can raise their own.
+8. **One owner, then roles.** The owner alone creates roles and changes
+   permissions. Everyone else has fewer permissions than the owner, and nobody
+   can raise their own.
 9. **A stolen password is not enough** to redirect sales, change permissions or
    copy the database (*planned*, plan 10). Those need the owner's authenticator
    code. The most a stolen staff password can spend is the daily refund limit.
@@ -151,7 +152,8 @@ details. Remove the mark when the feature lands.
   `bitcoin_emergency` and `activity_log`. Stored permission names that are not
   on the list are ignored. Every admin route names exactly one permission or
   the owner check (`RequirePermission(name)` / `RequireOwner`); only the login
-  page, logout and the signed-in password page do not. The owner passes every
+  page, logout, the signed-in password page and `/admin` itself do not.
+  `/admin` shows the dashboard or sends staff to the first page they may open. The owner passes every
   permission and alone can change roles, transfer ownership, change the bitcoin
   address, refund wallet and limits, or back up and update the server. The
   roles page (`/admin/roles`) has the permission checkboxes and the ownership
@@ -396,10 +398,11 @@ nix develop              # or any Go 1.23+ toolchain
 make generate            # pinned templ: go run github.com/a-h/templ/cmd/templ generate
 go vet ./...
 go build -o bin/server ./cmd/server
-go test ./...            # unit tests; DB-backed tests skip without TEST_DATABASE_URL
 
-# DB-backed tests (a throwaway schema is created and dropped per test):
-TEST_DATABASE_URL="postgres://goshop:goshop@localhost:5432/goshop?sslmode=disable" go test ./...
+# Tests (need Docker; they use their own Postgres container, then remove it):
+scripts/test.sh                        # templates, vet, build, Go and JS tests
+scripts/test.sh go ./internal/router   # only go test, with any arguments
+scripts/test.sh race                   # Go tests with the race detector, in a container
 
 # Local run against the docker compose dev database:
 DATABASE_URL="postgres://goshop:goshop@localhost:5432/goshop?sslmode=disable" go run ./cmd/server
@@ -412,9 +415,21 @@ Browser-side lifecycle tests (no npm dependencies, Node 18+):
 `node --test scripts/js-tests/*.test.js` loads `static/js/scanner.js` and
 `static/js/store.js` into a tiny fake DOM.
 
-DB-backed tests use `internal/testdb`, which creates and drops an isolated
-Postgres schema per test and skips when `TEST_DATABASE_URL` is unset. Manual
-checks are tracked in `docs/plans/STATUS.md`.
+All tests run on the developer's machine. There is no GitHub Actions workflow;
+do not add one. `scripts/test.sh` sets `TEST_DATABASE_URL` to its throwaway
+database. A plain `go test ./...` skips the DB-backed tests without it; never
+point it at the development database. Each DB-backed test gets its own schema
+from `internal/testdb`.
+
+The script builds tests with the `testcost` tag, which lowers the bcrypt cost
+from 12 to 4 so they run quickly. Never build the server with that tag. Tests
+that need the real cost have `//go:build !testcost` and a name starting with
+`TestProductionCost`; the script runs them separately.
+
+Test rules: a bug fix starts with a test that fails. Wrap routers in
+`testhttp.Strict`, which fails when a header is set too late to reach the
+browser. Use fakes, never real outside services. The full rules and the coming
+browser, fuzz and image tests are in `docs/plans/11-tests.md`.
 
 ## Known gaps (reviewed 2026-12-19)
 
