@@ -49,8 +49,9 @@ details. Remove the mark when the feature lands.
    permissions. Everyone else has fewer permissions than the owner, and nobody
    can raise their own.
 9. **A stolen password is not enough** to redirect sales, change permissions or
-   copy the database (*planned*, plan 10). Those need the owner's authenticator
-   code. The most a stolen staff password can spend is the daily refund limit.
+   copy the database. Those need the owner's authenticator code, and signing
+   in from a new device also needs one. The most a stolen staff password can
+   spend is the daily refund limit.
 10. **Few moving parts.** Prefer a little code here to another service or
     library. The app never gets control of Docker or the host.
 11. **Mobile first.** Pages grow and shrink smoothly from a small phone to a
@@ -70,7 +71,20 @@ details. Remove the mark when the feature lands.
   updates, transferring ownership) are checked with `users.is_owner`, never a
   permission. Someone with `manage_staff` can create, reset, disable or move
   only accounts whose role has strictly fewer permissions than their own.
-  Staff change their own password.
+  Staff change their own password. Staff may link an authenticator app (TOTP:
+  RFC 6238, SHA-1, 6 digits, 30-second steps, one step of drift, each code
+  once). Linking shows the secret's QR code and key only while linking and
+  shows eight one-time recovery codes once (stored hashed; regenerating
+  replaces them). The secret is stored encrypted with a key derived through
+  `internal/keys` from the app secret in `app_settings`, so a database copy or
+  backup holds what is needed to decrypt it: treat backups as secret. Signing
+  in from a new device needs an authenticator or recovery code; a valid staff
+  device cookie skips it. Sensitive actions use the shared "confirm it's you"
+  step: the user's password and, when linked, an authenticator or recovery
+  code, for one action only. Wrong codes wait in the login throttle, and a
+  known device uses its reserved lane. `server reset-owner` prints a one-time
+  link to set a new password and link a new app. The owner must link an
+  authenticator before bitcoin can be turned on.
 - Guest identity: each browser gets a random guest ID in a server-signed
   `goshop_guest` cookie (HttpOnly, SameSite=Lax, Secure when `PUBLIC_URL` is
   https; signed with a key derived (`internal/keys`, purpose
@@ -170,7 +184,17 @@ details. Remove the mark when the feature lands.
   `/admin/password`. The activity log (`/admin/activity`, `activity_log` table)
   is append-only: who, what, when and the old and new value for role,
   permission, staff and price changes; it never stores secrets and the app has
-  no way to edit or delete entries. Recipes (`/admin/recipes`): `GET /new`, `GET /{id}`
+  no way to edit or delete entries. Authenticator (`/admin/authenticator`,
+  signed-in self-service): link or replace an app from its QR code or key
+  while linking, show eight recovery codes once, regenerate them (old ones
+  stop working); no page shows the secret or codes after linking. Signing in
+  from a new device needs a code or recovery code unless the device cookie is
+  valid. Owner-only mutations are wrapped by the shared "confirm it's you"
+  step (password plus code or recovery code when linked); other sensitive
+  routes add their key to `sensitiveRouteKeys`. `cmd/server reset-owner` prints
+  a one-time `/reset-owner#token` link that sets a new password, clears the
+  authenticator and recovery codes, ends sessions and device cookies, and
+  signs the owner in to link a new app. Recipes (`/admin/recipes`): `GET /new`, `GET /{id}`
   (editor in the side panel), `GET /search-items?q=` (non-recipe items,
   20 max, marks ingredients already in the form), `POST /` and `PUT /{id}`
   (name 1–255 chars, serves 1–100, optional http(s) image URL, up to 50
@@ -180,8 +204,8 @@ details. Remove the mark when the feature lands.
   limit; rejected with a clear message in setup and every account form);
   password inputs carry `autocomplete="new-password"` and the current/login
   password `autocomplete="current-password"`. Pages: dashboard, inventory,
-  promos, store map editor, recipes, users, roles, reviews, activity, device
-  preview.
+  promos, store map editor, recipes, users, roles, reviews, activity,
+  authenticator, device preview.
 - **Orders**: `POST /partials/cart/checkout` re-prices the cart and stores an
   unpaid order in `orders`/`order_items` (`services.OrdersService`), then
   returns the receipt the browser keeps. Names, prices and totals are copied
@@ -308,6 +332,13 @@ There is no sqlc (it was removed; services write SQL by hand).
     in `adminRoutes()` (`internal/router/router.go`); a test fails when a route
     has none. New permissions start switched off for existing roles: add the
     constant and checkbox, but do not add it to existing roles in a migration.
+15. Any new action touching money, permissions or backups uses the shared
+    "confirm it's you" step (`ConfirmRequired`): every owner-only non-GET route
+    is wrapped automatically; put any other sensitive route in
+    `sensitiveRouteKeys` and make sure a test shows it asks for confirmation.
+    Never put an authenticator secret or any code in a page after linking, in
+    a log or in the activity log; the reset-owner token travels in the URL
+    fragment only.
 
 ## Deployment model
 
@@ -411,6 +442,9 @@ scripts/test.sh images                 # Docker image, HTTPS setup and NixOS mod
 
 # Local run against the docker compose dev database:
 DATABASE_URL="postgres://goshop:goshop@localhost:5432/goshop?sslmode=disable" go run ./cmd/server
+
+# Recover a lost owner login (prints a one-time reset link; needs DATABASE_URL):
+go run ./cmd/server reset-owner
 
 # Windows local preview (starts docker db, builds, runs):
 powershell -ExecutionPolicy Bypass -File scripts/dev-windows.ps1

@@ -36,7 +36,19 @@ func newPermRouter(t *testing.T) (*handlers.Handlers, http.Handler, *pgxpool.Poo
 		t.Fatalf("loading guest key: %v", err)
 	}
 	h.Auth.Devices = auth.NewDeviceCookies(key, cfg.SecureCookies())
+	h.Auth.SetAppKey(key)
 	return h, testhttp.Strict(t, New(h, guestid.New(key, cfg.SecureCookies()))), pool
+}
+
+// postConfirmed submits a sensitive action as an owner who has not linked an
+// authenticator, so the confirmation step needs only the password.
+func postConfirmed(r http.Handler, path string, form url.Values, token, password string) *httptest.ResponseRecorder {
+	if form == nil {
+		form = url.Values{}
+	}
+	form.Set("reauth", "yes")
+	form.Set("confirm_password", password)
+	return postForm(r, path, form, token)
 }
 
 func seedOwner(t *testing.T, h *handlers.Handlers) uuid.UUID {
@@ -340,8 +352,8 @@ func TestRolesPageAndTransferThroughRouter(t *testing.T) {
 		t.Fatal("roles page missing the transfer step")
 	}
 
-	// Create and update a role.
-	rec := postForm(r, "/admin/roles", url.Values{"name": {"Stocker"}, "permissions": {auth.PermItems}}, ownerToken)
+	// Create and update a role (each sensitive action asks for the password).
+	rec := postConfirmed(r, "/admin/roles", url.Values{"name": {"Stocker"}, "permissions": {auth.PermItems}}, ownerToken, "password123")
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/admin/roles?msg=created" {
 		t.Fatalf("role create = %d %q", rec.Code, rec.Header().Get("Location"))
 	}
@@ -358,7 +370,7 @@ func TestRolesPageAndTransferThroughRouter(t *testing.T) {
 	if stockerID == uuid.Nil {
 		t.Fatal("created role not found")
 	}
-	rec = postForm(r, "/admin/roles/"+stockerID.String(), url.Values{"name": {"Stock keeper"}, "permissions": {auth.PermItems, auth.PermReviews}}, ownerToken)
+	rec = postConfirmed(r, "/admin/roles/"+stockerID.String(), url.Values{"name": {"Stock keeper"}, "permissions": {auth.PermItems, auth.PermReviews}}, ownerToken, "password123")
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/admin/roles?msg=updated" {
 		t.Fatalf("role update = %d %q", rec.Code, rec.Header().Get("Location"))
 	}
@@ -385,11 +397,11 @@ func TestRolesPageAndTransferThroughRouter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec = postForm(r, "/admin/roles/"+auth.RoleManagerID.String()+"/delete", nil, ownerToken)
+	rec = postConfirmed(r, "/admin/roles/"+auth.RoleManagerID.String()+"/delete", nil, ownerToken, "password123")
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "still held by a staff account") {
 		t.Fatalf("delete role in use = %d", rec.Code)
 	}
-	rec = postForm(r, "/admin/roles/"+stockerID.String()+"/delete", nil, ownerToken)
+	rec = postConfirmed(r, "/admin/roles/"+stockerID.String()+"/delete", nil, ownerToken, "password123")
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/admin/roles?msg=deleted" {
 		t.Fatalf("delete unused role = %d %q", rec.Code, rec.Header().Get("Location"))
 	}
@@ -397,15 +409,15 @@ func TestRolesPageAndTransferThroughRouter(t *testing.T) {
 	// Transfer asks for confirmation first and changes nothing without it.
 	miaToken := mustSession(t, h, mia.ID)
 	rec = postForm(r, "/admin/roles/transfer", url.Values{"user_id": {mia.ID.String()}}, ownerToken)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Make Mia the owner?") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "data-confirm-form") {
 		t.Fatalf("transfer confirm page = %d", rec.Code)
 	}
 	if owner, err := h.Services.Users.GetByID(ctx, ownerID); err != nil || !owner.IsOwner {
 		t.Fatal("unconfirmed transfer changed the owner")
 	}
 
-	// Confirming swaps owners in one step.
-	rec = postForm(r, "/admin/roles/transfer", url.Values{"user_id": {mia.ID.String()}, "confirm": {"yes"}}, ownerToken)
+	// Confirming with the password swaps owners in one step.
+	rec = postConfirmed(r, "/admin/roles/transfer", url.Values{"user_id": {mia.ID.String()}}, ownerToken, "password123")
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/admin/users?msg=transferred" {
 		t.Fatalf("transfer = %d %q", rec.Code, rec.Header().Get("Location"))
 	}
@@ -549,7 +561,7 @@ func TestTransferLandsOnAPageTheOldOwnerMayOpen(t *testing.T) {
 			}
 			token := mustSession(t, h, ownerID)
 
-			rec := postForm(r, "/admin/roles/transfer", url.Values{"user_id": {next.ID.String()}, "confirm": {"yes"}}, token)
+			rec := postConfirmed(r, "/admin/roles/transfer", url.Values{"user_id": {next.ID.String()}}, token, "password123")
 			if got := rec.Header().Get("Location"); rec.Code != http.StatusSeeOther || got != tc.want {
 				t.Fatalf("transfer = %d %q, want %q", rec.Code, got, tc.want)
 			}

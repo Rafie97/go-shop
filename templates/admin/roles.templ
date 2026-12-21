@@ -95,27 +95,6 @@ templ RolesContent(data RolesPageData) {
 	</div>
 }
 
-templ ConfirmTransfer(target *models.User, user *layouts.AdminUser) {
-	@layouts.Admin("Roles", "roles", user) {
-		<div class="users-page">
-			<div class="users-header">
-				<h2>Make { target.Name } the owner?</h2>
-			</div>
-			<p>
-				{ "@" + target.Username } will become the owner and can do everything, including changing roles and transferring ownership back. You will become an admin.
-			</p>
-			<div class="role-buttons">
-				<form action="/admin/roles/transfer" method="POST">
-					<input type="hidden" name="user_id" value={ target.ID.String() }/>
-					<input type="hidden" name="confirm" value="yes"/>
-					<button class="btn btn-primary btn-sm btn-danger" type="submit">Make { target.Name } the owner</button>
-				</form>
-				<a class="btn btn-secondary btn-sm" href="/admin/roles">Cancel</a>
-			</div>
-		</div>
-	}
-}
-
 func hasPermission(perms []string, name string) bool {
 	for _, p := range perms {
 		if p == name {

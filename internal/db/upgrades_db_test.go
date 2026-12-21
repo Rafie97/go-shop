@@ -109,6 +109,7 @@ func TestEveryUpgradeFixtureKeepsRowsAndIsIdempotent(t *testing.T) {
 	for i, fixture := range fixtures {
 		name := strings.TrimSuffix(filepath.Base(fixture), ".sql")
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			schema := fmt.Sprintf("goshop_up_%d_%d", i, time.Now().UnixNano()%1_000_000)
 			if _, err := admin.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
 				t.Fatalf("creating schema: %v", err)

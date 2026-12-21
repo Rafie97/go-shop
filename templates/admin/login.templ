@@ -22,3 +22,24 @@ templ Login(errorMsg string) {
 		</div>
 	}
 }
+
+// LoginCode is the second login step for a new device when the account has an
+// authenticator linked.
+templ LoginCode(challenge string, errorMsg string) {
+	@layouts.AdminLogin() {
+		<div class="admin-login-card">
+			<h1>Admin Login</h1>
+			<p>Enter the code from your authenticator app, or one of your recovery codes.</p>
+
+			if errorMsg != "" {
+				@components.Toast(errorMsg, "error")
+			}
+
+			<form action="/admin/login" method="POST" class="admin-login-form">
+				<input type="hidden" name="challenge" value={ challenge }/>
+				@components.InputAutocomplete("code", "Authenticator or recovery code", "text", "one-time-code", true)
+				@components.Button("Sign In", "primary")
+			</form>
+		</div>
+	}
+}

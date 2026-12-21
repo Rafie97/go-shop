@@ -1,0 +1,89 @@
+package admin
+
+import (
+	"github.com/rafa/go-shop/templates/components"
+	"github.com/rafa/go-shop/templates/layouts"
+)
+
+type AuthenticatorPageData struct {
+	Confirmed         bool
+	Pending           bool
+	RecoveryRemaining int
+	QRDataURL         string
+	Secret            string
+	Message           string
+	ErrorMsg          string
+}
+
+templ AuthenticatorPage(data AuthenticatorPageData, user *layouts.AdminUser) {
+	@layouts.Admin("Authenticator", "authenticator", user) {
+		<div class="users-page">
+			if data.Message != "" {
+				<p class="text-muted" role="status">{ data.Message }</p>
+			}
+			if data.ErrorMsg != "" {
+				@components.Toast(data.ErrorMsg, "error")
+			}
+			if data.Confirmed {
+				@components.Card() {
+					@components.CardHeader("Authenticator app")
+					@components.CardBody() {
+						<p>An authenticator app is linked. Signing in from a new device and confirming sensitive actions need a code from it, or one of your recovery codes.</p>
+						<p class="text-muted">{ data.RecoveryRemaining } recovery codes left.</p>
+						<form action="/admin/authenticator/start" method="POST">
+							<button class="btn btn-secondary" type="submit">Replace authenticator app</button>
+						</form>
+						<form action="/admin/authenticator/recovery-codes" method="POST">
+							<button class="btn btn-secondary" type="submit">Generate new recovery codes</button>
+						</form>
+					}
+				}
+			} else if !data.Pending {
+				@components.Card() {
+					@components.CardHeader("Authenticator app")
+					@components.CardBody() {
+						<p>Link an authenticator app (Google Authenticator, Aegis and others) to protect signing in from a new device and sensitive actions.</p>
+						<form action="/admin/authenticator/start" method="POST">
+							<button class="btn btn-primary" type="submit">Link authenticator app</button>
+						</form>
+					}
+				}
+			}
+			if data.Pending {
+				@components.Card() {
+					@components.CardHeader("Scan the QR code")
+					@components.CardBody() {
+						<p>Scan this QR code with your authenticator app, or enter the key by hand, then enter the 6-digit code it shows.</p>
+						<div class="qr-container">
+							<img src={ data.QRDataURL } alt="Authenticator QR code" class="qr-code"/>
+						</div>
+						<p class="authenticator-secret">Key: <code>{ data.Secret }</code></p>
+						<form action="/admin/authenticator/confirm" method="POST" class="users-create-form">
+							@components.InputAutocomplete("code", "6-digit code", "text", "one-time-code", true)
+							@components.Button("Finish linking", "primary")
+						</form>
+					}
+				}
+			}
+		</div>
+	}
+}
+
+templ AuthenticatorRecoveryCodesPage(codes []string, user *layouts.AdminUser) {
+	@layouts.Admin("Recovery codes", "authenticator", user) {
+		<div class="users-page">
+			@components.Card() {
+				@components.CardHeader("Save your recovery codes")
+				@components.CardBody() {
+					<p><strong>Print or write these down now.</strong> Each code works once if you lose your phone. They will not be shown again.</p>
+					<ul class="recovery-codes">
+						for _, code := range codes {
+							<li><code>{ code }</code></li>
+						}
+					</ul>
+					<a href="/admin/authenticator" class="btn btn-primary">Done</a>
+				}
+			}
+		</div>
+	}
+}

@@ -219,6 +219,36 @@ CREATE TABLE IF NOT EXISTS activity_log (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Authenticator apps (TOTP) and one-time recovery codes. secret and
+-- pending_secret hold the encrypted base32 secret; pending_secret exists only
+-- while linking a new app.
+CREATE TABLE IF NOT EXISTS user_authenticators (
+    user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    secret TEXT,
+    pending_secret TEXT,
+    last_step BIGINT NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    confirmed_at TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS recovery_codes (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    code_hash VARCHAR(255) NOT NULL,
+    used_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- One-time links printed by the reset-owner command.
+CREATE TABLE IF NOT EXISTS owner_resets (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash VARCHAR(255) NOT NULL UNIQUE,
+    expires_at TIMESTAMPTZ NOT NULL,
+    used_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- Indexes for performance
 CREATE INDEX IF NOT EXISTS idx_items_barcode ON items(barcode);
 CREATE INDEX IF NOT EXISTS idx_items_promo ON items(promo) WHERE promo = TRUE;
@@ -234,4 +264,6 @@ CREATE INDEX IF NOT EXISTS idx_receipts_user ON receipts(user_id);
 CREATE INDEX IF NOT EXISTS idx_aisle_products_item ON aisle_products(item_id);
 CREATE INDEX IF NOT EXISTS idx_orders_open ON orders(created_at) WHERE status = 'open';
 CREATE INDEX IF NOT EXISTS idx_activity_log_created ON activity_log(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_recovery_codes_user ON recovery_codes(user_id);
+CREATE INDEX IF NOT EXISTS idx_owner_resets_user ON owner_resets(user_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_one_owner ON users(is_owner) WHERE is_owner;

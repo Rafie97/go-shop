@@ -138,6 +138,16 @@ window.addEventListener('resize', fitMapGrid);
 document.addEventListener('DOMContentLoaded', () => {
   applyGridVars();
   setupMapGrid();
+
+  // The reset-owner token travels in the URL fragment; copy it into the form
+  // so it never reaches the request log, then tidy the address bar.
+  const resetToken = document.getElementById('reset-token');
+  if (resetToken && window.location.hash.length > 1) {
+    resetToken.value = decodeURIComponent(window.location.hash.slice(1));
+    if (window.history && window.history.replaceState) {
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+  }
 });
 
 // HTMX event handlers

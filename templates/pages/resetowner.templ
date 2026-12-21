@@ -1,0 +1,29 @@
+package pages
+
+import (
+	"github.com/rafa/go-shop/templates/components"
+	"github.com/rafa/go-shop/templates/layouts"
+)
+
+// ResetOwner is the page opened by the one-time reset-owner link. The token
+// arrives in the URL fragment and static/js/app.js copies it into the hidden
+// field, so it never reaches the request log.
+templ ResetOwner(errorMsg string) {
+	@layouts.Base("Reset owner") {
+		<div class="setup-page">
+			<div class="setup-card">
+				<h2>Reset the owner login</h2>
+				<p>Set a new password. Your old sessions end and you will link a new authenticator app next.</p>
+				if errorMsg != "" {
+					@components.Toast(errorMsg, "error")
+				}
+				<form action="/reset-owner" method="POST" class="setup-form" data-reset-owner="">
+					<input type="hidden" name="token" id="reset-token" value=""/>
+					@components.InputAutocomplete("password", "New password", "password", "new-password", true)
+					@components.InputAutocomplete("confirm_password", "Confirm new password", "password", "new-password", true)
+					@components.Button("Set new password", "primary")
+				</form>
+			</div>
+		</div>
+	}
+}

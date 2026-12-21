@@ -162,8 +162,9 @@ func (h *Handler) RoleDelete(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/admin/roles?msg=deleted", http.StatusSeeOther)
 }
 
-// RoleTransfer starts or confirms an ownership transfer. Without confirm=yes
-// it shows a confirmation page; with confirm=yes it swaps owners in one step.
+// RoleTransfer swaps owners in one step. The route is wrapped with
+// ConfirmRequired, so the owner's password (and authenticator code when one is
+// linked) has already been checked.
 func (h *Handler) RoleTransfer(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "Invalid form", http.StatusBadRequest)
@@ -177,24 +178,6 @@ func (h *Handler) RoleTransfer(w http.ResponseWriter, r *http.Request) {
 	session := auth.GetSession(r.Context())
 	if session == nil {
 		http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
-		return
-	}
-
-	if r.PostFormValue("confirm") != "yes" {
-		target, err := h.Services.Users.GetByID(r.Context(), targetID)
-		if err != nil {
-			if errors.Is(err, services.ErrUserNotFound) {
-				h.renderRolesPage(w, r, "Choose a staff member.")
-				return
-			}
-			h.roleFailed(w, r, err, "Failed to load staff member")
-			return
-		}
-		if target.IsOwner || target.Disabled || target.RoleID == uuid.Nil {
-			h.renderRolesPage(w, r, "Choose an enabled staff member with a role.")
-			return
-		}
-		admin.ConfirmTransfer(target, h.getAdminUser(r)).Render(r.Context(), w)
 		return
 	}
 

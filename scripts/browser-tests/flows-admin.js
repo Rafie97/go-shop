@@ -1,6 +1,7 @@
 // Staff flows: users and roles forms, orders and review moderation.
 'use strict';
 const assert = require('node:assert/strict');
+const { confirmItIsYou } = require('./confirm');
 
 async function chooseRole(page, selectSelector, roleName) {
 	const ok = await page.evaluate(`(() => {
@@ -49,9 +50,11 @@ async function staffRolesForm(page) {
 	await page.navigate('/admin/roles');
 	await page.waitFor('!!document.querySelector("#new-role-name")', 4000, 'add role form');
 
-	// Empty name after skipping browser validation shows the server message.
+	// Empty name after skipping browser validation shows the server message
+	// after the shared confirmation step (the owner has no code linked yet).
 	await page.evaluate(`document.querySelector('#new-role-name').closest('form').noValidate = true`);
 	await submitNewRole(page);
+	await confirmItIsYou(page, 'ownerpass123');
 	await page.waitForText('Enter a role name.');
 
 	await page.fill('#new-role-name', 'Stocker');
@@ -64,6 +67,7 @@ async function staffRolesForm(page) {
 	})()`);
 	assert.ok(ticked, 'items permission checkbox exists');
 	await submitNewRole(page);
+	await confirmItIsYou(page, 'ownerpass123');
 	await page.waitFor(
 		`[...document.querySelectorAll('.role-card input[name="name"]')].some(i => i.value === 'Stocker')`,
 		4000, 'new role card'

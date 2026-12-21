@@ -1,0 +1,3 @@
+# Packages that must keep at least this covered share (percent of statements).
+# Plan 10 asks for 90% in the permission and authenticator code.
+internal/auth 90

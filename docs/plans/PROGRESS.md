@@ -128,3 +128,74 @@ To check by hand:
   `nix flake check` and the VM login through nginx.
 - Real ACME certificate issuance, two-device client IP checks on a LAN, and
   camera scanning on real phones still need real hardware.
+
+## Step 4 — Plan 10, phase 2: Authenticator codes
+
+Commit: this step's commit on `overnight-build`.
+
+What was built:
+- RFC 6238 TOTP (SHA-1, 6 digits, 30-second steps) in `internal/auth/totp.go`,
+  checked against the RFC's examples; one step of clock drift each way; each
+  code accepted once by advancing `user_authenticators.last_step` atomically.
+- Linking page `/admin/authenticator` (any signed-in staff): pending secret
+  and QR code (skip2/go-qrcode) shown only while linking; first code confirms
+  it and shows eight one-time recovery codes once; replacing the app keeps
+  the old one until the new one is confirmed. Recovery codes are stored as
+  HMAC-SHA256 hashes, work once, and regenerating cancels the old ones.
+- Secrets stored encrypted with AES-256-GCM using a key derived through
+  `internal/keys` (`authenticator-secret`); recovery hashes, login challenges
+  and reset-owner tokens use their own derived keys.
+- New-device login: password alone returns a short-lived signed challenge;
+  the code step accepts a TOTP or recovery code; a valid staff device cookie
+  still skips it. Wrong codes use the login throttle and the known-device
+  lane. Password-only, code-only, old, future and reused codes all fail.
+- Shared "confirm it's you" step (`ConfirmRequired`): password plus
+  authenticator/recovery code when linked, per action. Every owner-only
+  non-GET route is wrapped automatically (`POST /admin/roles`, role update,
+  delete, ownership transfer replace the old confirm page); other sensitive
+  routes can join `sensitiveRouteKeys`.
+- `cmd/server reset-owner`: prints a one-time `/reset-owner#token` link
+  (token in the fragment; app.js copies it into the form). Using it sets a
+  new password, clears the authenticator and recovery codes, ends every
+  session, bumps `device_epoch`, marks the link used, signs the owner in and
+  sends them to link a new app. Links expire after one hour and work once.
+- New tables `user_authenticators`, `recovery_codes`, `owner_resets` in
+  `db/schema.sql` and `internal/db/conn.go`; upgrade fixture
+  `plan-10-phase-2.sql`. `scripts/coverage-min.txt` requires 90% in
+  `internal/auth` (currently 90.7%).
+- CLAUDE.md lists the actions that need a code, removes the *planned* mark
+  from item 9, and adds the confirmation-step rule.
+
+Checks:
+- `scripts/test.sh`: all checks passed; coverage 14.9% all packages,
+  internal/auth 90.7% (above the 90% minimum).
+- `scripts/test.sh race`: race check passed; Slowest:
+  TestKnownDeviceLoginSurvivesGuessFlood 7.69s,
+  TestAdminSessionMutationRoutesHandleBadInput 1.8s,
+  TestResetOwnerThroughRouter 0.87s.
+- `scripts/test.sh browser`: 114 passed, 0 failed (adds linking the app,
+  signing in from a second device with a recovery code, and changing a role
+  with an authenticator code).
+- `scripts/test.sh fuzz`: fuzz checks passed (30 seconds per target); last
+  lines: `ok github.com/rafa/go-shop/internal/reqinfo 31.085s`,
+  `== Fuzz checks passed`.
+- `scripts/test.sh images`: image checks passed, HTTPS checks passed (forged
+  X-Forwarded-For ignored), NixOS checks skipped: this machine has no
+  `/dev/kvm`; exit 0.
+
+What is missing: actions that do not exist yet (bitcoin address, refund
+wallet/limits, backup download) cannot use the confirmation step until plans
+09 and 10 phase 3 add them; the router wraps every owner-only mutation
+automatically, and the rule in CLAUDE.md covers the rest.
+
+Questions:
+- The confirmation step is per request and has no token table: the action
+  itself posts to the shared confirm page (password + code) and runs only
+  after `VerifyReauth` succeeds, so a code confirmed for one action cannot
+  confirm another (codes are single-use anyway).
+- Existing confirmation pages for role creation/deletion and ownership
+  transfer were replaced by the shared step; role creation/deletion now ask
+  for the password (and code when linked) too.
+
+To check by hand:
+- NixOS VM test and real ACME/phone checks remain as in step 3.

@@ -271,6 +271,35 @@ func runMigrationStatements(pool *pgxpool.Pool) error {
 			END IF;
 		END $$`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_one_owner ON users(is_owner) WHERE is_owner`,
+		// Authenticator apps (TOTP) and one-time recovery codes (plan 10,
+		// phase 2). secret and pending_secret hold the encrypted base32 secret;
+		// pending_secret exists only while linking a new app.
+		`CREATE TABLE IF NOT EXISTS user_authenticators (
+			user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+			secret TEXT,
+			pending_secret TEXT,
+			last_step BIGINT NOT NULL DEFAULT 0,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			confirmed_at TIMESTAMPTZ
+		)`,
+		`CREATE TABLE IF NOT EXISTS recovery_codes (
+			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+			user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+			code_hash VARCHAR(255) NOT NULL,
+			used_at TIMESTAMPTZ,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		)`,
+		// One-time links printed by the reset-owner command.
+		`CREATE TABLE IF NOT EXISTS owner_resets (
+			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+			user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+			token_hash VARCHAR(255) NOT NULL UNIQUE,
+			expires_at TIMESTAMPTZ NOT NULL,
+			used_at TIMESTAMPTZ,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_recovery_codes_user ON recovery_codes(user_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_owner_resets_user ON owner_resets(user_id)`,
 	}
 
 	for _, stmt := range statements {

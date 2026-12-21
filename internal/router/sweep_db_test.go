@@ -42,6 +42,7 @@ func newSweepRouter(t *testing.T) (*handlers.Handlers, http.Handler, http.Handle
 		t.Fatalf("loading guest key: %v", err)
 	}
 	h.Auth.Devices = auth.NewDeviceCookies(key, cfg.SecureCookies())
+	h.Auth.SetAppKey(key)
 	raw := New(h, guestid.New(key, cfg.SecureCookies()))
 	return h, raw, testhttp.Strict(t, raw), pool
 }
@@ -275,7 +276,7 @@ var adminMutationGroups = [][]string{
 	{"/admin/inventory", "/admin/promos", "/admin/map", "/admin/recipes"},
 	{"/admin/users", "/admin/roles"},
 	{"/admin/orders", "/admin/reviews"},
-	{"/admin/login", "/admin/logout", "/admin/password"},
+	{"/admin/login", "/admin/logout", "/admin/password", "/admin/authenticator"},
 }
 
 func matchPrefixes(prefixes []string) func(string) bool {

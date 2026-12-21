@@ -5,6 +5,8 @@ const { BrowserPage } = require('./page');
 const setupFlows = require('./flows-setup');
 const adminFlows = require('./flows-admin');
 const shopperFlows = require('./flows-shopper');
+const authenticatorFlows = require('./flows-authenticator');
+const { waitForFreshStep } = require('./totp');
 const { runResponsive } = require('./responsive');
 
 const CDP_PORT = process.env.CDP_PORT || '9222';
@@ -46,13 +48,19 @@ async function main() {
 		['staff: recipe form shows the error and saves', () => setupFlows.staffRecipeForm(page, state)],
 		['staff: users form creates staff and refuses a duplicate', () => adminFlows.staffUsersForm(page)],
 		['staff: roles form creates a role and shows the name error', () => adminFlows.staffRolesForm(page)],
+		['staff: links an authenticator app', () => authenticatorFlows.linkAuthenticator(page, state)],
 		['shopper: scans a barcode with the fake camera', () => shopperFlows.shopperScan(page, state)],
 		['shopper: map search, double-tap checkout and receipt', () => shopperFlows.shopperSearchCartReceipt(page, state)],
 		['shopper: wishlists', () => shopperFlows.shopperWishlist(page, state)],
 		['shopper: review', () => shopperFlows.shopperReview(page, state)],
 		['staff: orders and review moderation', () => adminFlows.staffOrdersAndReviews(page, state)],
+		['staff: signs in from a second device with a recovery code', () => authenticatorFlows.loginSecondDevice(page, state)],
+		['staff: changes a role with an authenticator code', () => authenticatorFlows.changeRoleWithCode(page, state), () => waitForFreshStep(state)],
 	];
-	for (const [name, fn] of steps) {
+	for (const [name, fn, before] of steps) {
+		if (before) {
+			await before();
+		}
 		const ok = await runCheck(name, async () => {
 			page.resetErrors();
 			await fn();

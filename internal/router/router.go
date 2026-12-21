@@ -189,6 +189,38 @@ func adminRoutes() []adminRoute {
 	}
 }
 
+// sensitiveRouteKeys holds sensitive admin routes that are not owner-only
+// mutations (those are covered automatically). A route listed here goes
+// through the shared "confirm it's you" step.
+var sensitiveRouteKeys = map[string]bool{}
+
+// sensitiveRouteLabels gives the confirmation page a friendly action name.
+var sensitiveRouteLabels = map[string]string{
+	"POST /admin/roles":             "create a role and its permissions",
+	"POST /admin/roles/{id}":        "change a role's name or permissions",
+	"POST /admin/roles/{id}/delete": "delete a role",
+	"POST /admin/roles/transfer":    "transfer ownership",
+}
+
+// requiresConfirm reports whether a protected admin route must go through the
+// shared confirmation step: every owner-only mutation does, plus any route in
+// sensitiveRouteKeys (for example a permission-guarded action on money or
+// backups).
+func requiresConfirm(rt adminRoute) bool {
+	if rt.owner && rt.method != http.MethodGet {
+		return true
+	}
+	return sensitiveRouteKeys[rt.method+" "+rt.pattern]
+}
+
+func confirmLabel(rt adminRoute) string {
+	key := rt.method + " " + rt.pattern
+	if label, ok := sensitiveRouteLabels[key]; ok {
+		return label
+	}
+	return key
+}
+
 func New(h *handlers.Handlers, guest *guestid.Signer) http.Handler {
 	r := chi.NewRouter()
 
@@ -300,6 +332,11 @@ func New(h *handlers.Handlers, guest *guestid.Signer) http.Handler {
 	r.Get("/item/{id}", h.Pages.Item)
 	r.Get("/connect", h.Pages.Connect)
 
+	// Coming back from the reset-owner command on the server. The token is in
+	// the URL fragment, so it never reaches the request log.
+	r.Get("/reset-owner", h.Pages.ResetOwnerPage)
+	r.With(h.PublicPosts.HTTP).Post("/reset-owner", h.Pages.ResetOwnerSubmit)
+
 	// HTMX partials. Guest state (cart, wishlists, receipts) lives in the
 	// browser's localStorage; these endpoints price/render it server-side.
 	r.Route("/partials", func(r chi.Router) {
@@ -319,8 +356,10 @@ func New(h *handlers.Handlers, guest *guestid.Signer) http.Handler {
 		r.With(h.PublicPosts.HTTP).Post("/receipts/detail", h.Partials.ReceiptDetailRender)
 	})
 
-	// Admin portal. Login and logout are open; /admin and the password page need
-	// only a session; every other route names one permission or the owner check.
+	// Admin portal. Login and logout are open; /admin, the password page and the
+	// authenticator page need only a session; every other route names one
+	// permission or the owner check. Owner-only mutations are wrapped with the
+	// shared "confirm it's you" step.
 	r.Route("/admin", func(r chi.Router) {
 		r.Get("/login", h.Admin.LoginPage)
 		r.Post("/login", h.Admin.LoginSubmit)
@@ -331,10 +370,17 @@ func New(h *handlers.Handlers, guest *guestid.Signer) http.Handler {
 			r.Get("/", h.Admin.Home)
 			r.Get("/password", h.Admin.PasswordPage)
 			r.Post("/password", h.Admin.PasswordChange)
+			r.Get("/authenticator", h.Admin.AuthenticatorPage)
+			r.Post("/authenticator/start", h.Admin.ConfirmRequired("link or replace your authenticator app", h.Admin.AuthenticatorStart))
+			r.Post("/authenticator/confirm", h.Admin.AuthenticatorConfirm)
+			r.Post("/authenticator/recovery-codes", h.Admin.ConfirmRequired("generate new recovery codes", h.Admin.AuthenticatorNewRecoveryCodes))
 		})
 
 		for _, rt := range adminRoutes() {
 			handler := rt.handler(h)
+			if requiresConfirm(rt) {
+				handler = h.Admin.ConfirmRequired(confirmLabel(rt), handler)
+			}
 			if rt.owner {
 				r.With(h.Auth.RequireOwner).Method(rt.method, rt.pattern, handler)
 				continue

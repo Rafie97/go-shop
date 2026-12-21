@@ -9,10 +9,11 @@ function pageList(itemId) {
 	return [
 		'/scan', '/promo', '/promo/all', '/map', '/cart', '/account',
 		'/account/wishlists', '/account/receipts', `/item/${itemId}`, '/connect',
+		'/reset-owner',
 		'/admin/login', '/admin/dashboard', '/admin/inventory', '/admin/promos',
 		'/admin/map', '/admin/recipes', '/admin/orders', '/admin/reviews',
 		'/admin/users', '/admin/roles', '/admin/activity', '/admin/preview',
-		'/admin/password',
+		'/admin/authenticator', '/admin/password',
 	];
 }
 

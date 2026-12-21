@@ -15,15 +15,19 @@ import (
 )
 
 // adminExceptionRoutes need no permission check: login, logout, the signed-in
-// password page, and /admin, which sends staff to a page they may open. The
-// last two still require a valid session.
+// password and authenticator pages, and /admin, which sends staff to a page
+// they may open. Self-service routes still require a valid session.
 var adminExceptionRoutes = map[string]bool{
-	"GET /admin":           true,
-	"GET /admin/login":     true,
-	"POST /admin/login":    true,
-	"POST /admin/logout":   true,
-	"GET /admin/password":  true,
-	"POST /admin/password": true,
+	"GET /admin":                             true,
+	"GET /admin/login":                       true,
+	"POST /admin/login":                      true,
+	"POST /admin/logout":                     true,
+	"GET /admin/password":                    true,
+	"POST /admin/password":                   true,
+	"GET /admin/authenticator":               true,
+	"POST /admin/authenticator/start":        true,
+	"POST /admin/authenticator/confirm":      true,
+	"POST /admin/authenticator/recovery-codes": true,
 }
 
 // TestEveryAdminRouteHasOneCheck fails when an admin route has no row in

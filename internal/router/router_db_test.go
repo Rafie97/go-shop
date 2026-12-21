@@ -52,6 +52,7 @@ func newTestRouterWith(t *testing.T, adjust func(*config.Config)) (*handlers.Han
 		t.Fatalf("loading guest key: %v", err)
 	}
 	h.Auth.Devices = auth.NewDeviceCookies(key, cfg.SecureCookies())
+	h.Auth.SetAppKey(key)
 	return h, testhttp.Strict(t, router.New(h, guestid.New(key, cfg.SecureCookies())))
 }
 

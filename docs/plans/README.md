@@ -12,7 +12,7 @@ The steps run in this order, with one commit for each:
 | 1 | [Plan 10](10-owner-and-permissions.md), phase 1 | Owner, roles and permissions | Done |
 | 2 | [Plan 11](11-tests.md), phase 1 | Test foundations | Done |
 | 3 | Plan 11, phase 2 | Real browser and container tests | Done |
-| 4 | Plan 10, phase 2 | Authenticator codes | Not started |
+| 4 | Plan 10, phase 2 | Authenticator codes | Done |
 | 5 | [Plan 09](09-bitcoin-payments.md), phase 1 | Invoices and payments | Not started |
 | 6 | Plan 09, phase 2 | Bitcoin screens | Not started |
 | 7 | Plan 09, phase 3 | Refunds in cash or by the owner | Not started |

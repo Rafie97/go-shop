@@ -13,6 +13,14 @@ const (
 	PurposeGuestCookie = "guest-cookie"
 	// PurposeStaffDevice signs goshop_staff_device_* cookies.
 	PurposeStaffDevice = "staff-device"
+	// PurposeAuthenticatorSecret encrypts stored authenticator secrets.
+	PurposeAuthenticatorSecret = "authenticator-secret"
+	// PurposeRecoveryCode hashes one-time recovery codes.
+	PurposeRecoveryCode = "recovery-code"
+	// PurposeLoginChallenge signs the short-lived login second-step token.
+	PurposeLoginChallenge = "login-challenge"
+	// PurposeOwnerReset hashes the one-time reset-owner links.
+	PurposeOwnerReset = "owner-reset"
 )
 
 // DeriveKey returns HMAC-SHA256(base, "go-shop key v1\x00" + purpose).

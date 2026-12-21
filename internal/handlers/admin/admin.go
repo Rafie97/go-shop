@@ -107,6 +107,13 @@ func (h *Handler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Second step for a device without a valid staff device cookie: the
+	// password was accepted and a short-lived challenge was issued.
+	if challenge := r.FormValue("challenge"); challenge != "" {
+		h.loginCodeSubmit(w, r, challenge)
+		return
+	}
+
 	username := r.FormValue("username")
 	password := r.FormValue("password")
 
@@ -124,34 +131,94 @@ func (h *Handler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 	// ErrLoginBusy means a queue is full; ErrLoginTimeout means the wait
 	// would exceed the guard's budget.
 	device, knownDevice := h.Auth.KnownDevice(r.Context(), r, username)
-	var attempt *auth.LoginAttempt
-	var err error
-	if knownDevice {
-		attempt, err = h.Auth.LoginGuard.AcquireDevice(r.Context(), device.DeviceID, username)
-	} else {
-		ipKey := reqinfo.IPKey(reqinfo.Get(r.Context()).ClientIP)
-		attempt, err = h.Auth.LoginGuard.Acquire(r.Context(), username, ipKey)
-	}
+	attempt, err := h.acquireLoginAttempt(r, username, knownDevice, device)
 	if err != nil {
-		if errors.Is(err, auth.ErrLoginBusy) || errors.Is(err, auth.ErrLoginTimeout) {
-			w.WriteHeader(http.StatusTooManyRequests)
-			admin.Login("Too many login attempts right now. Wait a few seconds and try again.").Render(r.Context(), w)
-		}
+		h.renderLoginBusy(w, r)
 		return
 	}
 	success := false
 	defer func() { attempt.Release(success) }()
 
-	session, err := h.Auth.Login(r.Context(), auth.LoginInput{
+	session, err := h.Auth.LoginWithDevice(r.Context(), auth.LoginInput{
 		Username: username,
 		Password: password,
-	})
+	}, knownDevice)
 	if err != nil {
-		admin.Login("Invalid username or password").Render(r.Context(), w)
+		var needCode *auth.CodeRequiredError
+		if errors.As(err, &needCode) {
+			// The password was right; ask for the authenticator code next.
+			success = true
+			challenge, challengeErr := h.Auth.NewLoginChallenge(needCode.UserID, needCode.Username, needCode.DeviceEpoch)
+			if challengeErr != nil {
+				log.Printf("admin: creating login challenge: %v", challengeErr)
+				http.Error(w, "Login failed", http.StatusInternalServerError)
+				return
+			}
+			admin.LoginCode(challenge, "").Render(r.Context(), w)
+			return
+		}
+		if errors.Is(err, auth.ErrInvalidCredentials) {
+			admin.Login("Invalid username or password").Render(r.Context(), w)
+			return
+		}
+		log.Printf("admin: login: %v", err)
+		http.Error(w, "Login failed", http.StatusInternalServerError)
 		return
 	}
 	success = true
+	h.finishLogin(w, r, session, knownDevice, device)
+}
 
+// loginCodeSubmit completes a login from an unknown device with an
+// authenticator or recovery code.
+func (h *Handler) loginCodeSubmit(w http.ResponseWriter, r *http.Request, challenge string) {
+	ch, err := h.Auth.VerifyLoginChallenge(challenge)
+	if err != nil {
+		admin.Login("Your sign-in expired. Enter your username and password again.").Render(r.Context(), w)
+		return
+	}
+	device, knownDevice := h.Auth.KnownDevice(r.Context(), r, ch.Username)
+	attempt, err := h.acquireLoginAttempt(r, ch.Username, knownDevice, device)
+	if err != nil {
+		h.renderLoginBusy(w, r)
+		return
+	}
+	success := false
+	defer func() { attempt.Release(success) }()
+
+	session, err := h.Auth.CompleteLoginChallenge(r.Context(), ch, r.FormValue("code"))
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrInvalidCode):
+			admin.LoginCode(challenge, "Invalid code. Try again.").Render(r.Context(), w)
+		case errors.Is(err, auth.ErrChallengeInvalid):
+			admin.Login("Your sign-in expired. Enter your username and password again.").Render(r.Context(), w)
+		default:
+			log.Printf("admin: login code: %v", err)
+			http.Error(w, "Login failed", http.StatusInternalServerError)
+		}
+		return
+	}
+	success = true
+	h.finishLogin(w, r, session, knownDevice, device)
+}
+
+func (h *Handler) acquireLoginAttempt(r *http.Request, username string, knownDevice bool, device auth.DeviceToken) (*auth.LoginAttempt, error) {
+	if knownDevice {
+		return h.Auth.LoginGuard.AcquireDevice(r.Context(), device.DeviceID, username)
+	}
+	ipKey := reqinfo.IPKey(reqinfo.Get(r.Context()).ClientIP)
+	return h.Auth.LoginGuard.Acquire(r.Context(), username, ipKey)
+}
+
+func (h *Handler) renderLoginBusy(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusTooManyRequests)
+	admin.Login("Too many login attempts right now. Wait a few seconds and try again.").Render(r.Context(), w)
+}
+
+// finishLogin sets the session and device cookies and sends the user to their
+// first page. A known device keeps its device ID; a new one gets a fresh ID.
+func (h *Handler) finishLogin(w http.ResponseWriter, r *http.Request, session *auth.SessionData, knownDevice bool, device auth.DeviceToken) {
 	if !session.IsOwner && session.RoleName == "" {
 		h.Auth.Logout(r.Context(), session.Token)
 		admin.Login("Admin access required").Render(r.Context(), w)
@@ -168,8 +235,6 @@ func (h *Handler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 		MaxAge:   int(h.Config.SessionExpiry.Seconds()),
 	})
 
-	// Remember this browser as a known staff device (keeping its device ID
-	// when it already had one). It never replaces the password.
 	deviceID := ""
 	if knownDevice {
 		deviceID = device.DeviceID
