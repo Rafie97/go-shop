@@ -58,3 +58,73 @@ Questions:
 
 To check by hand: none for this phase. Real browser and container checks come
 in phase 2.
+
+## Step 3 — Plan 11, phase 2: Real browser and container tests
+
+Commit: this step's commit on `overnight-build`.
+
+What was built:
+- `scripts/test.sh browser` and `scripts/browser-tests/`: the Linux server,
+  Postgres and headless Chrome (`chromedp/headless-shell`) in containers on
+  one network, with the app in Chrome's network namespace so the shop is on
+  localhost and the fake camera works. Node drives Chrome over CDP with its
+  built-in WebSocket and fetch only; `make-barcode-y4m.js` generates the
+  EAN-13 fake-camera video.
+- Browser flows: first setup (wrong code message, then owner), login (wrong
+  and right password), item form (create, duplicate barcode toast), recipe
+  form (server error toast, ingredient search, save), users and roles forms
+  (create, duplicate and empty-name messages), fake-camera scan and add to
+  cart, map search, cart quantity, double-tap "Place order" with one receipt,
+  receipt, wishlist picker/list/detail, review, staff order done and review
+  approval.
+- Every customer and admin page at 320, 360, 768 and 1280 pixels: no
+  horizontal overflow, no console errors or blocked scripts, and no control
+  under 40 pixels tall on phones. Added a phone media query in admin.css for
+  `.role-btn`, `.device-btn` and `.chip-remove`; Chrome's vibrate intervention
+  log is ignored.
+- `scripts/test.sh images` and `scripts/image-tests/`: Compose builds the
+  Dockerfile and checks healthy status, user goshop (10001), and data kept
+  after `down` + `up`; the TLS override runs with stock `caddy:2.10` and a
+  test Caddyfile (`tls internal`) on a unique subnet and random host ports,
+  checking the HTTP 308 redirect, Caddy's certificate against its own root,
+  Secure login cookies, and that a forged X-Forwarded-For never reaches the
+  app log.
+- Added `checks.go-shop-vm` to `flake.nix` (a NixOS VM test that logs in
+  through nginx) and `nixos.sh`, which runs `nix flake check` in `nixos/nix`
+  when `/dev/kvm` exists and otherwise prints a clear skip message.
+- `CLAUDE.md` has the new commands and rules and no longer lists Docker image
+  builds or Caddy TLS as unverifiable without hardware.
+
+Checks:
+- `scripts/test.sh browser`: 103 passed, 0 failed (11 flows and 88 page-width
+  checks); `== Browser checks passed`.
+- `scripts/test.sh images`: image checks passed (runs as goshop (10001), data
+  survived restart), HTTPS checks passed (certificate, 308 redirect, Secure
+  cookies, forged XFF ignored), NixOS checks skipped: this machine has no
+  `/dev/kvm`; exit 0.
+- `scripts/test.sh`: all checks passed; 12.6% all packages.
+- `scripts/test.sh race`: race check passed; Slowest:
+  TestKnownDeviceLoginSurvivesGuessFlood 7.8s,
+  TestAdminSessionMutationRoutesHandleBadInput 1.74s,
+  TestDeviceCookieInvalidation 0.87s.
+- `scripts/test.sh fuzz`: fuzz checks passed (30 seconds per target); last
+  lines: `ok github.com/rafa/go-shop/internal/reqinfo 31.499s`,
+  `== Fuzz checks passed`.
+- `flake.nix` parses in a `nixos/nix` container (`nix-instantiate --parse`).
+
+What is missing: nothing from this phase that can run here. The NixOS VM test
+is defined but was skipped because this machine has no `/dev/kvm`.
+
+Questions:
+- The HTTPS test uses stock `caddy:2.10` with a temporary Caddyfile
+  (`tls internal`) so no ACME DNS provider is needed; the repo's
+  `docker-compose.tls.yml` override, trusted-proxy address and ports are
+  exercised with a unique subnet and random host ports.
+- The NixOS VM test is defined for x86_64 and aarch64 Linux; it could only be
+  syntax-checked here.
+
+To check by hand:
+- Run `scripts/test.sh images` on a Linux machine with `/dev/kvm` to execute
+  `nix flake check` and the VM login through nginx.
+- Real ACME certificate issuance, two-device client IP checks on a LAN, and
+  camera scanning on real phones still need real hardware.

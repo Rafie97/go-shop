@@ -406,6 +406,8 @@ scripts/test.sh                        # templates, vet, build, Go and JS tests
 scripts/test.sh go ./internal/router   # only go test, with any arguments
 scripts/test.sh race                   # Go tests with the race detector, in a container
 scripts/test.sh fuzz                   # each fuzz target for 30 seconds
+scripts/test.sh browser                # real pages in headless Chrome, in containers
+scripts/test.sh images                 # Docker image, HTTPS setup and NixOS module
 
 # Local run against the docker compose dev database:
 DATABASE_URL="postgres://goshop:goshop@localhost:5432/goshop?sslmode=disable" go run ./cmd/server
@@ -443,6 +445,20 @@ fuzz targets are `FuzzParseCartLines`, `FuzzParseWishlistSummaries`,
 `FuzzForwardedClient`; an input that fails is kept under `testdata/fuzz` and
 replayed by the everyday command.
 
+Browser tests (`scripts/test.sh browser`) run the Linux build, Postgres and
+headless Chrome in containers sharing one network (the app in Chrome's
+network namespace, so the shop is on localhost and the fake camera video
+decodes). Node drives Chrome over CDP with its built-in WebSocket only. Each
+test has 10 seconds and a failure saves a screenshot; pages are checked at
+320, 360, 768 and 1280 pixels for horizontal overflow, console errors,
+blocked scripts and phone controls under 40 pixels tall (`.role-btn`,
+`.device-btn` and `.chip-remove` get the touch height on phones).
+`scripts/test.sh images` builds the image through Compose (healthy, non-root,
+data kept across a restart), checks the Caddy TLS setup with Caddy's test
+certificates (redirect, Secure cookies, ignored forged X-Forwarded-For) and
+runs `nix flake check` with the nginx-login VM test in `nixos/nix`, skipping
+them with a message when `/dev/kvm` is missing.
+
 Test rules (the full list is in `docs/plans/11-tests.md`): a bug fix starts
 with a test that fails. Test through HTTP where a person would notice the
 problem, and wrap routers in `testhttp.Strict`, which fails when a header is
@@ -469,9 +485,11 @@ Still open:
       permission to use the code. The maintainer must choose one.
 - [ ] **P2** `cart_items`, `wishlists`, `wishlist_items`, `receipts`,
       `receipt_items` tables are unused since guest mode.
-- [ ] Not verifiable without real hardware: a NixOS boot with ACME issuance,
-      Docker image builds and Caddy issuance, the two-device client IP check,
-      and camera scanning on phones.
+- [ ] Not verifiable without real hardware: ACME certificate issuance through
+      a real DNS provider, the two-device client IP check on a real LAN, and
+      camera scanning on real phones. The container tests cover the Docker
+      image, the Caddy TLS setup with test certificates, and (with
+      `/dev/kvm`) the NixOS VM through nginx.
 
 ## Reference
 

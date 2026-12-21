@@ -45,5 +45,68 @@
         services.go-shop.package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.go-shop;
       };
       nixosModules.default = self.nixosModules.go-shop;
+
+      # A VM test that logs in through nginx. scripts/test.sh images runs it
+      # inside a nixos/nix container when the machine has /dev/kvm.
+      checks = nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ] (system:
+        let
+          pkgs = nixpkgs.legacyPackages.${system};
+        in {
+          go-shop-vm = pkgs.testers.runNixOSTest {
+            name = "go-shop-vm";
+            nodes.machine = { pkgs, ... }: {
+              services.go-shop = {
+                enable = true;
+                domain = "shop.test";
+                nginx.enable = true;
+                database.createLocally = true;
+              };
+              environment.systemPackages = [ pkgs.curl ];
+            };
+            testScript = ''
+              import re
+
+              start_all()
+              machine.wait_for_unit("postgresql.service")
+              machine.wait_for_unit("go-shop.service")
+              machine.wait_for_open_port(8080)
+              machine.wait_for_unit("nginx.service")
+              machine.wait_for_open_port(80)
+
+              code = machine.succeed(
+                  "journalctl -u go-shop -o cat | sed -n 's/.*one-time setup code: //p' | tail -n1"
+              ).strip()
+              assert code, "setup code was not logged"
+
+              status = machine.succeed(
+                  "curl -sS -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1/setup/admin "
+                  "-H 'Host: shop.test' "
+                  f"--data-urlencode setup_code={code} "
+                  "--data-urlencode username=owner --data-urlencode name=Owner "
+                  "--data-urlencode email=owner@example.com "
+                  "--data-urlencode password=ownerpass123 --data-urlencode confirm_password=ownerpass123"
+              ).strip()
+              assert status == "303", f"setup returned {status}"
+
+              headers = machine.succeed(
+                  "curl -sS -D - -o /dev/null -X POST http://127.0.0.1/admin/login "
+                  "-H 'Host: shop.test' -d 'username=owner&password=ownerpass123'"
+              )
+              assert "set-cookie: session=" in headers.lower(), headers
+              cookie = re.search(r"(?im)^set-cookie:\s*(session=[^;]+)", headers).group(1)
+
+              page = machine.succeed(
+                  "curl -fsS http://127.0.0.1/admin/dashboard "
+                  "-H 'Host: shop.test' "
+                  f"-H 'Cookie: {cookie}'"
+              )
+              assert "Quick Actions" in page, "dashboard did not load through nginx"
+
+              machine.succeed(
+                  "curl -fsS -o /dev/null http://127.0.0.1/static/css/app.css -H 'Host: shop.test'"
+              )
+            '';
+          };
+        });
     };
 }

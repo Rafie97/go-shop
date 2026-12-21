@@ -1063,3 +1063,15 @@
   display: flex;
   gap: var(--space-1);
 }
+
+/* Phones: small controls stay finger-sized. */
+@media (max-width: 32rem) {
+  .role-btn,
+  .device-btn,
+  .chip-remove {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--touch-target);
+  }
+}

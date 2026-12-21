@@ -4,6 +4,8 @@
 #   scripts/test.sh                        everything: templ, vet, build, Go and browser-side tests
 #   scripts/test.sh race                   the Go tests again with the race detector, in a container
 #   scripts/test.sh fuzz                   each fuzz target for 30 seconds
+#   scripts/test.sh browser                real pages in headless Chrome, in containers
+#   scripts/test.sh images                 the Docker image, HTTPS setup and NixOS module
 #   scripts/test.sh go ./internal/router   only go test, with any go test arguments
 #
 # Needs Docker. The tests use their own Postgres container, which is removed at
@@ -20,7 +22,7 @@ fi
 
 mode="${1:-all}"
 case "$mode" in
-all | race | go | fuzz) ;;
+all | race | go | fuzz | browser | images) ;;
 *)
 	sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
 	exit 2
@@ -29,6 +31,12 @@ esac
 [ $# -gt 0 ] && shift
 
 step() { printf '\n== %s\n' "$*"; }
+
+if [ "$mode" = images ]; then
+	step "Container checks"
+	bash scripts/image-tests/run.sh
+	exit
+fi
 
 # Half the CPUs, at least 2, so a second run or the race check has room.
 half=$(($(nproc 2>/dev/null || echo 4) / 2))
@@ -76,6 +84,12 @@ done
 go run github.com/a-h/templ/cmd/templ generate
 rmdir "$lock"
 locked=
+
+if [ "$mode" = browser ]; then
+	step "Browser tests"
+	bash scripts/browser-tests/run.sh
+	exit
+fi
 
 if [ "$mode" = fuzz ]; then
 	step "Fuzzing each target for 30 seconds"
