@@ -13,7 +13,7 @@ function pageList(itemId) {
 		'/admin/login', '/admin/dashboard', '/admin/inventory', '/admin/promos',
 		'/admin/map', '/admin/recipes', '/admin/orders', '/admin/reviews',
 		'/admin/users', '/admin/roles', '/admin/activity', '/admin/preview',
-		'/admin/authenticator', '/admin/password',
+		'/admin/authenticator', '/admin/bitcoin', '/admin/password',
 	];
 }
 

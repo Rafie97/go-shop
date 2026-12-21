@@ -228,7 +228,25 @@ details. Remove the mark when the feature lands.
   HTTPS only, public IPs only (private, loopback, link-local and IPv6-mapped
   refused, all resolved addresses checked, checked again after every redirect),
   5-second limit and 64 KiB reply cap; tests use `ForTests` with fakes in
-  `internal/fakes`. No shopper-facing bitcoin screen yet.
+  `internal/fakes`. `/admin/bitcoin` (owner, or any admin with `bitcoin_emergency`
+  who may also turn bitcoin off at once with no code): the owner saves their
+  Lightning address, gets a 1,000-sat test invoice, and confirms with their
+  password and authenticator code that the money arrived; only then (and only
+  after the wallet's proof) does "Pay with bitcoin" appear to shoppers. A
+  changed address needs a new test and every admin sees a banner for 7 days.
+  Only the owner can turn bitcoin back on. Shoppers' receipts (`POST
+  /partials/receipts/detail`) show "Pay with bitcoin" only when bitcoin is on
+  and a price is available; `POST /partials/orders/{id}/pay` (own rate limit,
+  random order ID is the permission) makes or reuses an invoice and shows the
+  dollar and sat amounts, a 5-minute countdown, QR code, "Open in wallet" and
+  copy; `GET /partials/orders/{id}/payment` is polled with a plain `every 3s`
+  trigger, says "Paid" (and marks the browser's saved receipt paid) or, after
+  5 minutes, hides the invoice and offers a new code. Inside the payment box
+  `PaymentWaiting` replaces itself (`outerHTML`); expired/paid answers target
+  `#bitcoin-pay` on the receipt. Wallet, price or bitcoin failures answer "pay
+  at the till", never an error page. Staff pages show a PAID badge, the sat
+  amount and a warning that cancelling a paid order is not a refund; a second
+  paid invoice marks the order PAID TWICE with `orders.paid_sat` summed.
 - **Orders**: `POST /partials/cart/checkout` re-prices the cart and stores an
   unpaid order in `orders`/`order_items` (`services.OrdersService`), then
   returns the receipt the browser keeps. Names, prices and totals are copied
@@ -240,9 +258,13 @@ details. Remove the mark when the feature lands.
   (admin and manager) see `/admin/orders` (newest first, 25 per page) and
   `/admin/orders/{id}`, and close an open order once with `POST …/done` or
   `POST …/cancel`; closed orders cannot be reopened. The app takes no
-  payment, does not change stock and does not notify staff; the phone's
-  receipt always says "Not paid, pay at the till" and does not follow the
-  order's status.
+  payment; the shopper may then pay by bitcoin on their receipt when the
+  owner has bitcoin on (above), otherwise the receipt says "Not paid, pay at
+  the till". A paid order shows "Paid" on the receipt after a reload (the
+  server's order is the truth) and a PAID badge for staff. Checkout does not
+  change stock and does not notify staff; a closed order keeps its status and
+  only the paid flag changes if a shopper pays it afterwards (staff are warned
+  that cancelling a paid order is not a refund).
 - **Reviews**: new and edited reviews are stored with `approved = FALSE` and
   stay hidden from the item page until staff approve them at `/admin/reviews`
   (which also deletes). Reviews that existed before moderation was added keep

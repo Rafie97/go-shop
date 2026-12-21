@@ -106,6 +106,27 @@ func (s *PaymentsService) GetPayment(ctx context.Context, id uuid.UUID) (*Paymen
 	return scanPayment(s.pool.QueryRow(ctx, `SELECT `+paymentColumns+` FROM payments WHERE id = $1`, id))
 }
 
+// TestInvoices returns the owner's test invoices (no order) for an address,
+// newest first.
+func (s *PaymentsService) TestInvoices(ctx context.Context, address string) ([]Payment, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT `+paymentColumns+` FROM payments
+		 WHERE order_id IS NULL AND address = $1 ORDER BY created_at DESC LIMIT 10`, address)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Payment
+	for rows.Next() {
+		p, err := scanPayment(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *p)
+	}
+	return out, rows.Err()
+}
+
 // PaymentsForOrder returns every invoice made for an order, oldest first.
 func (s *PaymentsService) PaymentsForOrder(ctx context.Context, orderID uuid.UUID) ([]Payment, error) {
 	rows, err := s.pool.Query(ctx,

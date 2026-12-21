@@ -72,12 +72,14 @@ func (s *PaymentsService) CheckPayment(ctx context.Context, id uuid.UUID) (*Paym
 	}
 	if payment.OrderID != nil {
 		// The first paid invoice sets paid_at; a second distinct one marks
-		// the order overpaid and keeps the first paid_at.
+		// the order overpaid and keeps the first paid_at. paid_sat is the sum
+		// of every paid invoice for the order.
 		if _, err := tx.Exec(ctx, `
 			UPDATE orders
 			SET paid_at = COALESCE(paid_at, $2),
-			    overpaid = CASE WHEN paid_at IS NULL THEN overpaid ELSE TRUE END
-			WHERE id = $1`, *payment.OrderID, now); err != nil {
+			    overpaid = CASE WHEN paid_at IS NULL THEN overpaid ELSE TRUE END,
+			    paid_sat = paid_sat + $3
+			WHERE id = $1`, *payment.OrderID, now, payment.AmountSat); err != nil {
 			return nil, err
 		}
 	}

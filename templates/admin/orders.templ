@@ -53,6 +53,12 @@ templ OrdersContent(data OrdersPage) {
 							<td>{ fmt.Sprintf("$%.2f", order.Amount) }</td>
 							<td>
 								@orderStatusBadge(order.Status)
+								if order.PaidAt != nil {
+									@components.Badge("PAID", "promo")
+									if order.Overpaid {
+										@components.Badge("PAID TWICE", "danger")
+									}
+								}
 							</td>
 						</tr>
 					}
@@ -85,7 +91,21 @@ templ OrderContent(order *services.Order, message string) {
 		<div class="users-header">
 			<h2>{ fmt.Sprintf("Order #%d", order.OrderNumber) }</h2>
 			@orderStatusBadge(order.Status)
+			if order.PaidAt != nil {
+				@components.Badge("PAID", "promo")
+				if order.Overpaid {
+					@components.Badge("PAID TWICE", "danger")
+				}
+			}
 		</div>
+		if order.PaidAt != nil {
+			<p class="order-paid">
+				Paid by bitcoin { formatOrderTime(*order.PaidAt) }: { fmt.Sprintf("%d sats", order.PaidSat) }.
+				if order.Overpaid {
+					The shopper paid twice and is owed a refund.
+				}
+			</p>
+		}
 		if message != "" {
 			<p class="text-muted" role="status">{ message }</p>
 		}
@@ -133,6 +153,9 @@ templ OrderContent(order *services.Order, message string) {
 			</tfoot>
 		}
 		if order.Status == services.OrderOpen {
+			if order.PaidAt != nil {
+				<p class="order-refund-warning"><strong>Cancelling this order does not refund it.</strong> The shopper paid by bitcoin and is owed a refund.</p>
+			}
 			<div class="role-buttons">
 				<form action={ templ.SafeURL("/admin/orders/" + order.ID.String() + "/done") } method="POST">
 					<button class="btn btn-primary" type="submit">Mark done</button>

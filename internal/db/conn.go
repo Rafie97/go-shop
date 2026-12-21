@@ -304,6 +304,7 @@ func runMigrationStatements(pool *pgxpool.Pool) error {
 		// open, done and cancelled order status.
 		`ALTER TABLE orders ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ`,
 		`ALTER TABLE orders ADD COLUMN IF NOT EXISTS overpaid BOOLEAN NOT NULL DEFAULT FALSE`,
+		`ALTER TABLE orders ADD COLUMN IF NOT EXISTS paid_sat BIGINT NOT NULL DEFAULT 0`,
 		`CREATE TABLE IF NOT EXISTS payments (
 			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 			order_id UUID REFERENCES orders(id) ON DELETE CASCADE,

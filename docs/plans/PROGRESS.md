@@ -270,3 +270,54 @@ Questions:
 
 To check by hand:
 - With real wallets and real money in phase 5's by-hand check list.
+
+## Step 6 — Plan 09, phase 2: Bitcoin screens
+
+Commit: this step's commit on `overnight-build`.
+
+What was built:
+- `BitcoinService` stores the address, verified/enabled flags and the change
+  time in `app_settings`. `/admin/bitcoin` shows the state; the owner saves
+  the address, gets a 1,000-sat test invoice (QR + invoice) and confirms "the
+  money arrived" only after `CheckPayment` proves it; that sets verified and
+  on. A changed address turns bitcoin off, needs a new test, and shows every
+  admin a 7-day banner. Any admin with `bitcoin_emergency` can turn bitcoin
+  off at once without a code; only the owner (with a linked authenticator)
+  changes the address, starts the test, confirms it or turns bitcoin back on.
+  Everything owner-only rides the shared confirm step; changes are logged.
+- Shopper receipt (`POST /partials/receipts/detail`) shows "Pay with bitcoin"
+  only when bitcoin is on and a price is available, "Paid" when the order is
+  paid; `POST /partials/orders/{id}/pay` (own rate limit, order ID is the
+  permission) answers `PaymentPending` with dollar and sat amounts, 5-minute
+  countdown data, QR, "Open in wallet" and copy, or `PaymentFallback` ("Not
+  paid, pay at the till") for any failure. `GET /partials/orders/{id}/payment`
+  checks the wallet, answers `PaymentWaiting` (self-replacing, plain `every 3s`
+  trigger), `PaymentPaid` (marks the localStorage receipt paid) or
+  `PaymentExpired` (hides the invoice, offers a new code, warns not to pay the
+  old one). A payment is only shown for the order it belongs to.
+- Staff orders show PAID / PAID TWICE badges, the sat total (`orders.paid_sat`
+  summed on each paid invoice), a refund warning on paid orders and on cancel.
+- Upgrade fixture `plan-09-phase-2.sql`; CLAUDE.md updated; browser responsive
+  page list includes `/admin/bitcoin`.
+
+Checks:
+- `scripts/test.sh go ./internal/services ./internal/router`: all pass,
+  including the new bitcoin service and router tests.
+- `scripts/test.sh`: all checks passed; coverage 17.4% all packages.
+- `scripts/test.sh race`: race check passed; Slowest: TestKnownDeviceLoginSurvivesGuessFlood 7.7s, TestAdminSessionMutationRoutesHandleBadInput 1.83s, TestBitcoinAddressNeedsConfirmAndAuthenticator 0.96s.
+- `scripts/test.sh fuzz`: fuzz checks passed (`== Fuzz checks passed`).
+- `scripts/test.sh browser`: 118 passed, 0 failed (adds /admin/bitcoin on four viewports).
+- `scripts/test.sh images`: passed alone (image and HTTPS checks passed, NixOS skipped without /dev/kvm); it failed once when run at the same time as fuzz because the port lookup raced, so run it on its own.
+
+What is missing: the browser suite has no bitcoin flow because the real
+server binary uses the HTTPS-only wallet client; the shopper flow is covered
+by router tests with the fake wallet.
+
+Questions:
+- The 5-minute hide uses the invoice's created time; a wallet invoice that
+  expires sooner is hidden at its expiry.
+- "Pay with bitcoin" appears on the receipt page only for orders (not the
+  owner's test).
+
+To check by hand:
+- A real wallet at a phone (phase 5 list).

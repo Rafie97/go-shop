@@ -1,6 +1,7 @@
 package partials
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log"
@@ -566,5 +567,17 @@ func (h *Handler) ReceiptDetailRender(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	pages.ReceiptBody(receipt).Render(r.Context(), w)
+	ctx := r.Context()
+	paid := false
+	if order, err := h.Services.Orders.Get(ctx, receipt.ID); err == nil {
+		paid = order.PaidAt != nil
+	}
+	canPay := false
+	if !paid && h.Services.Bitcoin.Ready(ctx) {
+		priceCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		_, err := h.Services.Payments.Prices.USDPerBTC(priceCtx)
+		cancel()
+		canPay = err == nil
+	}
+	pages.ReceiptBody(receipt, paid, canPay).Render(ctx, w)
 }

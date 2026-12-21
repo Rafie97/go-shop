@@ -277,6 +277,7 @@ var adminMutationGroups = [][]string{
 	{"/admin/users", "/admin/roles"},
 	{"/admin/orders", "/admin/reviews"},
 	{"/admin/login", "/admin/logout", "/admin/password", "/admin/authenticator"},
+	{"/admin/bitcoin"},
 }
 
 func matchPrefixes(prefixes []string) func(string) bool {
@@ -304,6 +305,10 @@ func TestAdminOrderAndReviewMutationRoutesHandleBadInput(t *testing.T) {
 
 func TestAdminSessionMutationRoutesHandleBadInput(t *testing.T) {
 	sweepAdminMutations(t, matchPrefixes(adminMutationGroups[3]))
+}
+
+func TestAdminBitcoinMutationRoutesHandleBadInput(t *testing.T) {
+	sweepAdminMutations(t, matchPrefixes(adminMutationGroups[4]))
 }
 
 // TestEveryGetRouteLeavesTheDatabaseUnchanged walks every GET route with a

@@ -1885,3 +1885,31 @@ img {
   color: var(--text-muted);
   font-size: var(--text-sm);
 }
+
+/* Bitcoin payment box on receipts */
+.receipt-paid {
+  color: var(--success);
+  font-weight: 700;
+}
+
+.bitcoin-pay {
+  margin-top: var(--space-4);
+}
+
+.payment-box {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: center;
+  text-align: center;
+}
+
+.payment-amounts {
+  display: flex;
+  gap: var(--space-3);
+  align-items: baseline;
+  font-size: var(--text-lg);
+}
+
+.payment-countdown {
+  margin: 0;
+}

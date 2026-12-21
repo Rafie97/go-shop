@@ -52,13 +52,14 @@ type Order struct {
 	ClosedAt *time.Time
 	PaidAt   *time.Time
 	Overpaid bool
+	PaidSat  int64
 }
 
-const orderColumns = `id, order_number, COALESCE(guest_id, ''), status, subtotal, tax, total, item_count, created_at, closed_at, paid_at, overpaid`
+const orderColumns = `id, order_number, COALESCE(guest_id, ''), status, subtotal, tax, total, item_count, created_at, closed_at, paid_at, overpaid, paid_sat`
 
 func scanOrder(row pgx.Row) (*Order, error) {
 	var o Order
-	if err := row.Scan(&o.ID, &o.OrderNumber, &o.GuestID, &o.Status, &o.Subtotal, &o.Tax, &o.Amount, &o.ItemCount, &o.CreatedAt, &o.ClosedAt, &o.PaidAt, &o.Overpaid); err != nil {
+	if err := row.Scan(&o.ID, &o.OrderNumber, &o.GuestID, &o.Status, &o.Subtotal, &o.Tax, &o.Amount, &o.ItemCount, &o.CreatedAt, &o.ClosedAt, &o.PaidAt, &o.Overpaid, &o.PaidSat); err != nil {
 		return nil, err
 	}
 	return &o, nil

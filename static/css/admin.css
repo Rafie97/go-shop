@@ -1094,3 +1094,20 @@
   font-size: var(--text-base);
   letter-spacing: 0.05em;
 }
+
+/* Bitcoin page */
+.bitcoin-banner {
+  background: var(--warning);
+  color: #000;
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  margin-bottom: var(--space-4);
+}
+
+.bitcoin-page .users-page {
+  gap: var(--space-4);
+}
+
+.order-refund-warning {
+  color: var(--danger);
+}

@@ -19,6 +19,7 @@ type Services struct {
 	Receipts *ReceiptsService
 	Orders   *OrdersService
 	Payments *PaymentsService
+	Bitcoin  *BitcoinService
 	Setup    *SetupService
 }
 
@@ -36,6 +37,7 @@ func New(pool *pgxpool.Pool) *Services {
 		Receipts: NewReceiptsService(),
 		Orders:   NewOrdersService(pool),
 		Payments: NewPaymentsService(pool, lightning.New(httpClient), price.New(httpClient)),
+		Bitcoin:  NewBitcoinService(pool),
 		Setup:    NewSetupService(pool),
 	}
 }

@@ -99,11 +99,17 @@ templ ReceiptContent(id string) {
 }
 
 // ReceiptBody is rendered by POST /partials/receipts/detail from the
-// browser's localStorage receipt.
-templ ReceiptBody(receipt *services.Receipt) {
+// browser's localStorage receipt. paid is true when the server has a paid
+// order for this receipt; canPay is true when bitcoin is on and a price is
+// available, so the shopper sees "Pay with bitcoin".
+templ ReceiptBody(receipt *services.Receipt, paid bool, canPay bool) {
 	if receipt.OrderNumber > 0 {
 		<h1>{ fmt.Sprintf("Order #%d", receipt.OrderNumber) }</h1>
-		<p class="receipt-unpaid">Not paid, pay at the till</p>
+		if paid {
+			<p class="receipt-paid">Paid</p>
+		} else {
+			<p class="receipt-unpaid">Not paid, pay at the till</p>
+		}
 	} else {
 		<h1>Receipt</h1>
 	}
@@ -158,6 +164,14 @@ templ ReceiptBody(receipt *services.Receipt) {
 			<span>{ fmt.Sprintf("$%.2f", receipt.Amount) }</span>
 		</div>
 	</div>
+
+	if receipt.OrderNumber > 0 && canPay && !paid {
+		<div id="bitcoin-pay" class="bitcoin-pay">
+			<button class="btn btn-primary btn-lg btn-block" hx-post={ "/partials/orders/" + receipt.ID.String() + "/pay" } hx-target="#bitcoin-pay" hx-swap="innerHTML">
+				Pay with bitcoin
+			</button>
+		</div>
+	}
 
 	<button class="btn btn-primary btn-lg btn-block" data-receipt-buy-again={ receipt.ID.String() }>
 		Buy again

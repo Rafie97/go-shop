@@ -156,6 +156,16 @@ func adminRoutes() []adminRoute {
 		// Preview
 		{"GET", "/preview", auth.PermItems, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.Preview }},
 
+		// Bitcoin. Any admin with the emergency permission may open the page
+		// and turn bitcoin off; only the owner (with an authenticator) sets
+		// the address, confirms the test payment or turns it back on.
+		{"GET", "/bitcoin", auth.PermBitcoinOff, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.Bitcoin }},
+		{"POST", "/bitcoin/off", auth.PermBitcoinOff, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.BitcoinOff }},
+		{"POST", "/bitcoin/address", "", true, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.BitcoinAddress }},
+		{"POST", "/bitcoin/test", "", true, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.BitcoinTest }},
+		{"POST", "/bitcoin/test-paid", "", true, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.BitcoinTestPaid }},
+		{"POST", "/bitcoin/on", "", true, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.BitcoinOn }},
+
 		// Customer orders
 		{"GET", "/orders", auth.PermOrders, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.Orders }},
 		{"GET", "/orders/{id}", auth.PermOrders, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.Order }},
@@ -200,6 +210,10 @@ var sensitiveRouteLabels = map[string]string{
 	"POST /admin/roles/{id}":        "change a role's name or permissions",
 	"POST /admin/roles/{id}/delete": "delete a role",
 	"POST /admin/roles/transfer":    "transfer ownership",
+	"POST /bitcoin/address":         "change the bitcoin address",
+	"POST /bitcoin/test":            "create a bitcoin test invoice",
+	"POST /bitcoin/test-paid":       "confirm the bitcoin test payment",
+	"POST /bitcoin/on":              "turn bitcoin on",
 }
 
 // requiresConfirm reports whether a protected admin route must go through the
@@ -354,6 +368,10 @@ func New(h *handlers.Handlers, guest *guestid.Signer) http.Handler {
 		r.With(h.PublicPosts.HTTP).Post("/wishlists/picker", h.Partials.WishlistPickerRender)
 		r.With(h.PublicPosts.HTTP).Post("/receipts/render", h.Partials.ReceiptsRender)
 		r.With(h.PublicPosts.HTTP).Post("/receipts/detail", h.Partials.ReceiptDetailRender)
+
+		// Lightning payment: the random order ID is the permission to pay it.
+		r.With(h.PaymentPosts.HTTP).Post("/orders/{id}/pay", h.Partials.OrderPay)
+		r.Get("/orders/{id}/payment", h.Partials.OrderPayment)
 	})
 
 	// Admin portal. Login and logout are open; /admin, the password page and the

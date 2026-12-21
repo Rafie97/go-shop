@@ -1,0 +1,78 @@
+package pages
+
+import (
+	"fmt"
+
+	"github.com/rafa/go-shop/templates/components"
+)
+
+// PaymentView is what the shopper sees for one Lightning invoice.
+type PaymentView struct {
+	OrderID     string
+	PaymentID   string
+	Invoice     string
+	LightningURI string
+	QRDataURL   string
+	AmountUSD   float64
+	AmountSat   int64
+	SecondsLeft int
+}
+
+// PaymentFallback is the answer when bitcoin is off, the wallet failed or
+// the order cannot be paid: pay at the till, never an error page.
+templ PaymentFallback() {
+	<div class="payment-box payment-fallback">
+		<p class="receipt-unpaid">Not paid, pay at the till</p>
+	</div>
+}
+
+// PaymentPending shows the amount, countdown and the ways to pay. HTMX
+// refreshes it every 3 seconds with a plain trigger (the CSP blocks filter
+// expressions).
+templ PaymentPending(v PaymentView) {
+	<div class="payment-box payment-pending" data-payment-countdown={ fmt.Sprint(v.SecondsLeft) }>
+		<p class="payment-amounts">
+			<strong>{ fmt.Sprintf("$%.2f", v.AmountUSD) }</strong>
+			<span>{ fmt.Sprintf("%d sats", v.AmountSat) }</span>
+		</p>
+		<p class="payment-countdown">Invoice expires in <span data-payment-clock>{ fmt.Sprintf("%d:%02d", v.SecondsLeft/60, v.SecondsLeft%60) }</span></p>
+		if v.QRDataURL != "" {
+			<div class="qr-container">
+				<img src={ v.QRDataURL } alt="Lightning invoice QR code" class="qr-code"/>
+			</div>
+		}
+		<a class="btn btn-primary" href={ templ.SafeURL(v.LightningURI) }>Open in wallet</a>
+		<button class="btn btn-secondary" type="button" data-copy-text={ v.Invoice }>Copy invoice</button>
+		<p class="authenticator-secret"><code>{ v.Invoice }</code></p>
+		@PaymentWaiting("/partials/orders/" + v.OrderID + "/payment?payment_id=" + v.PaymentID)
+	</div>
+}
+
+// PaymentWaiting is the poller inside the payment box. It replaces itself
+// (outerHTML) every 3 seconds until the payment is paid or the invoice is
+// too old.
+templ PaymentWaiting(statusURL string) {
+	<div id="payment-status" class="payment-waiting" hx-get={ statusURL } hx-trigger="every 3s" hx-swap="outerHTML">
+		Waiting for payment…
+	</div>
+}
+
+// PaymentExpired hides the invoice after five minutes and offers a new code.
+templ PaymentExpired(orderID string) {
+	<div class="payment-box payment-expired">
+		<p>That invoice is too old to show. Do not pay it again; it may still work.</p>
+		<button class="btn btn-primary" hx-post={ "/partials/orders/" + orderID + "/pay" } hx-target="#bitcoin-pay" hx-swap="innerHTML">Get a new code</button>
+	</div>
+}
+
+// PaymentPaid is shown when the wallet proved the payment. The data attribute
+// lets the browser mark its saved receipt paid.
+templ PaymentPaid(orderID string, amountSat int64) {
+	<div class="payment-box payment-paid" data-receipt-paid={ orderID }>
+	<h2>Paid</h2>
+		<p>{ fmt.Sprintf("%d sats", amountSat) } received. Show this to staff or keep the receipt.</p>
+	</div>
+}
+
+// Unused import guard for components (kept for future buttons).
+var _ = components.Toast

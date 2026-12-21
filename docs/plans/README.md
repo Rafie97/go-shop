@@ -14,7 +14,7 @@ The steps run in this order, with one commit for each:
 | 3 | Plan 11, phase 2 | Real browser and container tests | Done |
 | 4 | Plan 10, phase 2 | Authenticator codes | Done |
 | 5 | [Plan 09](09-bitcoin-payments.md), phase 1 | Invoices and payments | Done |
-| 6 | Plan 09, phase 2 | Bitcoin screens | Not started |
+| 6 | Plan 09, phase 2 | Bitcoin screens | Done |
 | 7 | Plan 09, phase 3 | Refunds in cash or by the owner | Not started |
 | 8 | Plan 09, phase 4 | Refund wallet | Not started |
 | 9 | Plan 09, phase 5, with plan 10, phase 3 | Installer, backups and updates | Not started |
