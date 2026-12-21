@@ -106,13 +106,15 @@ func ensureRoleNameFree(ctx context.Context, tx pgx.Tx, name string, exceptID uu
 	return nil
 }
 
-// roleSummary is the old/new value written to the activity log.
+// roleSummary is the old/new value written to the activity log. It uses the
+// labels from the roles page, joined with semicolons because labels contain
+// commas.
 func roleSummary(role *models.Role) string {
-	perms := auth.NormalizePermissions(role.Permissions)
-	if len(perms) == 0 {
-		return role.Name + " (no permissions)"
+	labels := auth.PermissionLabels(role.Permissions)
+	if len(labels) == 0 {
+		return role.Name + ": no permissions"
 	}
-	return role.Name + " (" + strings.Join(perms, ", ") + ")"
+	return role.Name + ": " + strings.Join(labels, "; ")
 }
 
 // requireOwnerTx loads the actor inside the transaction and allows only an

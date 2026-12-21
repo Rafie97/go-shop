@@ -199,6 +199,16 @@ func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
 }
 
+// Home answers /admin. It shows the dashboard to staff who may see it and
+// sends everyone else to the first page they may open.
+func (h *Handler) Home(w http.ResponseWriter, r *http.Request) {
+	if path := landingPath(auth.GetSession(r.Context())); path != "/admin" {
+		http.Redirect(w, r, path, http.StatusSeeOther)
+		return
+	}
+	h.Dashboard(w, r)
+}
+
 func (h *Handler) Dashboard(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
@@ -274,12 +284,12 @@ func (h *Handler) InventoryEditForm(w http.ResponseWriter, r *http.Request) {
 // real reason).
 func toastNoSwap(w http.ResponseWriter, message string) {
 	w.Header().Set("HX-Reswap", "none")
-	w.WriteHeader(http.StatusOK)
 	showToastHeader(w, message, "error")
+	w.WriteHeader(http.StatusOK) // last: later headers never reach the browser
 }
 
 // showToastHeader asks the browser to show a toast through the HX-Trigger
-// showToast payload.
+// showToast payload. Call it before writing the status or the body.
 func showToastHeader(w http.ResponseWriter, message, toastType string) {
 	payload, err := json.Marshal(map[string]any{
 		"showToast": map[string]string{"message": message, "type": toastType},

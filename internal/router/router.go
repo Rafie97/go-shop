@@ -122,11 +122,10 @@ type adminRoute struct {
 
 // adminRoutes lists every protected admin route. Each one names exactly one
 // permission or the owner check, and a test fails when a route is missing from
-// this table. Login, logout and the signed-in password page are the only admin
-// routes outside it.
+// this table. Login, logout, the signed-in password page and /admin itself
+// (which sends staff to a page they may open) are the only routes outside it.
 func adminRoutes() []adminRoute {
 	return []adminRoute{
-		{"GET", "/", auth.PermItems, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.Dashboard }},
 		{"GET", "/dashboard", auth.PermItems, false, func(h *handlers.Handlers) http.HandlerFunc { return h.Admin.Dashboard }},
 
 		// Inventory
@@ -320,8 +319,8 @@ func New(h *handlers.Handlers, guest *guestid.Signer) http.Handler {
 		r.With(h.PublicPosts.HTTP).Post("/receipts/detail", h.Partials.ReceiptDetailRender)
 	})
 
-	// Admin portal. Login and logout are open; the password page needs only a
-	// session; every other route names one permission or the owner check.
+	// Admin portal. Login and logout are open; /admin and the password page need
+	// only a session; every other route names one permission or the owner check.
 	r.Route("/admin", func(r chi.Router) {
 		r.Get("/login", h.Admin.LoginPage)
 		r.Post("/login", h.Admin.LoginSubmit)
@@ -329,6 +328,7 @@ func New(h *handlers.Handlers, guest *guestid.Signer) http.Handler {
 
 		r.Group(func(r chi.Router) {
 			r.Use(h.Auth.RequireSession)
+			r.Get("/", h.Admin.Home)
 			r.Get("/password", h.Admin.PasswordPage)
 			r.Post("/password", h.Admin.PasswordChange)
 		})

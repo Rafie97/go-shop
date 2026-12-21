@@ -17,6 +17,7 @@ import (
 	"github.com/rafa/go-shop/internal/handlers"
 	"github.com/rafa/go-shop/internal/services"
 	"github.com/rafa/go-shop/internal/testdb"
+	"github.com/rafa/go-shop/internal/testhttp"
 )
 
 func newPermRouter(t *testing.T) (*handlers.Handlers, http.Handler, *pgxpool.Pool) {
@@ -35,7 +36,7 @@ func newPermRouter(t *testing.T) (*handlers.Handlers, http.Handler, *pgxpool.Poo
 		t.Fatalf("loading guest key: %v", err)
 	}
 	h.Auth.Devices = auth.NewDeviceCookies(key, cfg.SecureCookies())
-	return h, New(h, guestid.New(key, cfg.SecureCookies())), pool
+	return h, testhttp.Strict(t, New(h, guestid.New(key, cfg.SecureCookies()))), pool
 }
 
 func seedOwner(t *testing.T, h *handlers.Handlers) uuid.UUID {
@@ -248,9 +249,12 @@ func TestPermissionHidesLinksAndLoginLanding(t *testing.T) {
 		}
 	}
 
-	// A cashier can open orders (the dashboard needs the items permission).
-	if rec := doRequest(r, http.MethodGet, "/admin", cashierToken); rec.Code != http.StatusForbidden {
-		t.Fatalf("cashier GET /admin = %d, want 403", rec.Code)
+	// /admin takes a cashier to the first page they may open, not to a 403.
+	if rec := doRequest(r, http.MethodGet, "/admin", cashierToken); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/admin/orders" {
+		t.Fatalf("cashier GET /admin = %d %q, want a redirect to /admin/orders", rec.Code, rec.Header().Get("Location"))
+	}
+	if rec := doRequest(r, http.MethodGet, "/admin/dashboard", cashierToken); rec.Code != http.StatusForbidden {
+		t.Fatalf("cashier GET /admin/dashboard = %d, want 403", rec.Code)
 	}
 	cashierOrders := doRequest(r, http.MethodGet, "/admin/orders", cashierToken)
 	if cashierOrders.Code != http.StatusOK || !strings.Contains(cashierOrders.Body.String(), `href="/admin/orders"`) {
@@ -487,5 +491,71 @@ func TestActivityPageAndPriceLogging(t *testing.T) {
 	}
 	if rec := doRequest(r, http.MethodGet, "/admin/activity", mustSession(t, h, admin.ID)); rec.Code != http.StatusOK {
 		t.Fatalf("admin GET /admin/activity = %d, want 200", rec.Code)
+	}
+}
+
+// Nobody gets a role by default: a careless click must not create an admin.
+func TestNewStaffFormHasNoDefaultRole(t *testing.T) {
+	h, r, _ := newPermRouter(t)
+	token := mustSession(t, h, seedOwner(t, h))
+
+	body := doRequest(r, http.MethodGet, "/admin/users", token).Body.String()
+	_, form, ok := strings.Cut(body, `<select id="role_id"`)
+	if !ok {
+		t.Fatal("users page has no role select")
+	}
+	form, _, _ = strings.Cut(form, "</select>")
+	tag, options, _ := strings.Cut(form, ">")
+	if !strings.Contains(tag, "required") {
+		t.Fatalf("role select is not required: %s", tag)
+	}
+	if first, _, _ := strings.Cut(options, "</option>"); !strings.Contains(first, `value=""`) || !strings.Contains(first, "Choose a role") {
+		t.Fatalf("first role option = %q, want an empty placeholder", first)
+	}
+
+	rec := postForm(r, "/admin/users", url.Values{"username": {"new1"}, "name": {"New"}, "password": {"password123"}, "role_id": {""}}, token)
+	if !strings.Contains(rec.Body.String(), "Choose a role") {
+		t.Fatalf("missing role was not refused: %d", rec.Code)
+	}
+	if users, _ := h.Services.Users.GetAll(context.Background()); len(users) != 1 {
+		t.Fatalf("an account was created without a role: %d users", len(users))
+	}
+}
+
+// After a transfer the old owner must land on a page they may open, even when
+// the Admin role can no longer manage staff.
+func TestTransferLandsOnAPageTheOldOwnerMayOpen(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		perms []string
+		want  string
+	}{
+		{"full admin", auth.AllPermissionNames(), "/admin/users?msg=transferred"},
+		{"orders only", []string{auth.PermOrders}, "/admin/orders"},
+		{"no permissions", nil, "/admin/password"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, r, _ := newPermRouter(t)
+			ctx := context.Background()
+			ownerID := seedOwner(t, h)
+			next, err := h.Services.Users.CreateStaff(ctx, ownerID, services.CreateStaffInput{
+				Username: "next", Password: "password123", Name: "Next", RoleID: auth.RoleManagerID,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.Services.Roles.Update(ctx, ownerID, auth.RoleAdminID, auth.RoleAdmin, tc.perms); err != nil {
+				t.Fatal(err)
+			}
+			token := mustSession(t, h, ownerID)
+
+			rec := postForm(r, "/admin/roles/transfer", url.Values{"user_id": {next.ID.String()}, "confirm": {"yes"}}, token)
+			if got := rec.Header().Get("Location"); rec.Code != http.StatusSeeOther || got != tc.want {
+				t.Fatalf("transfer = %d %q, want %q", rec.Code, got, tc.want)
+			}
+			if page := doRequest(r, http.MethodGet, tc.want, token); page.Code != http.StatusOK {
+				t.Fatalf("old owner GET %s = %d", tc.want, page.Code)
+			}
+		})
 	}
 }

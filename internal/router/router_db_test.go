@@ -23,6 +23,7 @@ import (
 	"github.com/rafa/go-shop/internal/router"
 	"github.com/rafa/go-shop/internal/services"
 	"github.com/rafa/go-shop/internal/testdb"
+	"github.com/rafa/go-shop/internal/testhttp"
 )
 
 func newTestRouter(t *testing.T) (*handlers.Handlers, http.Handler) {
@@ -51,7 +52,7 @@ func newTestRouterWith(t *testing.T, adjust func(*config.Config)) (*handlers.Han
 		t.Fatalf("loading guest key: %v", err)
 	}
 	h.Auth.Devices = auth.NewDeviceCookies(key, cfg.SecureCookies())
-	return h, router.New(h, guestid.New(key, cfg.SecureCookies()))
+	return h, testhttp.Strict(t, router.New(h, guestid.New(key, cfg.SecureCookies())))
 }
 
 func postSetup(t *testing.T, r http.Handler, code, username string) *httptest.ResponseRecorder {

@@ -14,9 +14,11 @@ import (
 	"github.com/rafa/go-shop/internal/services"
 )
 
-// adminExceptionRoutes need no permission check: login, logout and the
-// signed-in password page (which still requires a valid session).
+// adminExceptionRoutes need no permission check: login, logout, the signed-in
+// password page, and /admin, which sends staff to a page they may open. The
+// last two still require a valid session.
 var adminExceptionRoutes = map[string]bool{
+	"GET /admin":           true,
 	"GET /admin/login":     true,
 	"POST /admin/login":    true,
 	"POST /admin/logout":   true,

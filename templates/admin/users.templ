@@ -50,7 +50,8 @@ templ UsersContent(data UsersPageData) {
 						@components.InputAutocomplete("password", "Temporary Password", "password", "new-password", true)
 						<div class="form-group">
 							<label for="role_id" class="form-label">Role</label>
-							<select id="role_id" name="role_id" class="form-select">
+							<select id="role_id" name="role_id" class="form-select" required>
+								<option value="" selected disabled>Choose a role</option>
 								for _, role := range data.AssignableRoles {
 									<option value={ role.ID.String() }>{ role.Name }</option>
 								}

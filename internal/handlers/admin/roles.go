@@ -206,5 +206,15 @@ func (h *Handler) RoleTransfer(w http.ResponseWriter, r *http.Request) {
 		h.roleFailed(w, r, err, "Failed to transfer ownership")
 		return
 	}
-	http.Redirect(w, r, "/admin/users?msg=transferred", http.StatusSeeOther)
+
+	// The old owner now has only the Admin role's permissions, which may no
+	// longer include the staff page.
+	next := "/admin"
+	if fresh, err := h.Auth.Sessions.Validate(r.Context(), session.Token); err == nil {
+		next = landingPath(fresh)
+		if fresh.HasPermission(auth.PermManageStaff) {
+			next = "/admin/users?msg=transferred"
+		}
+	}
+	http.Redirect(w, r, next, http.StatusSeeOther)
 }

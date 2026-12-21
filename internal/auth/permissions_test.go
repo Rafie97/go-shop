@@ -79,3 +79,10 @@ func TestHasPermission(t *testing.T) {
 		t.Fatal("session granted a permission it lacks")
 	}
 }
+
+func TestPermissionLabelsSkipsUnknownNames(t *testing.T) {
+	got := PermissionLabels([]string{PermReviews, "owner", PermOrders, PermOrders})
+	if len(got) != 2 || got[0] != "See, finish and cancel orders" || got[1] != "Moderate reviews" {
+		t.Fatalf("labels = %q", got)
+	}
+}

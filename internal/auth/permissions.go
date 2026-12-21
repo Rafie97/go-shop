@@ -1,6 +1,10 @@
 package auth
 
-import "github.com/google/uuid"
+import (
+	"slices"
+
+	"github.com/google/uuid"
+)
 
 // Permission names. Each one guards a group of admin routes and pages.
 // Owner-only actions are checked with users.is_owner instead and are never
@@ -58,6 +62,18 @@ func ValidPermission(name string) bool {
 		}
 	}
 	return false
+}
+
+// PermissionLabels returns the labels of the valid names in perms, in display
+// order.
+func PermissionLabels(perms []string) []string {
+	out := make([]string, 0, len(perms))
+	for _, p := range permissionDefs {
+		if slices.Contains(perms, p.Name) {
+			out = append(out, p.Label)
+		}
+	}
+	return out
 }
 
 // NormalizePermissions drops unknown permission names and duplicates and

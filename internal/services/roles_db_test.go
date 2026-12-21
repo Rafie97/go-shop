@@ -285,10 +285,10 @@ func TestActivityLogRecordsChangesWithoutSecrets(t *testing.T) {
 		}
 	}
 
-	if e := seen[services.ActivityRoleCreate]; e.Target != "Stocker" || !strings.Contains(e.NewValue, auth.PermItems) {
+	if e := seen[services.ActivityRoleCreate]; e.Target != "Stocker" || !strings.Contains(e.NewValue, "Edit items, prices") {
 		t.Fatalf("role create entry = %+v", e)
 	}
-	if e := seen[services.ActivityRoleUpdate]; !strings.Contains(e.OldValue, auth.PermItems) || !strings.Contains(e.NewValue, auth.PermReviews) {
+	if e := seen[services.ActivityRoleUpdate]; !strings.Contains(e.OldValue, "Edit items, prices") || !strings.Contains(e.NewValue, "Moderate reviews") {
 		t.Fatalf("role update entry = %+v", e)
 	}
 	if e := seen[services.ActivityStaffCreate]; e.Target != "stock1" || e.NewValue != "Stocker" {
