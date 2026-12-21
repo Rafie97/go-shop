@@ -206,6 +206,29 @@ details. Remove the mark when the feature lands.
   password `autocomplete="current-password"`. Pages: dashboard, inventory,
   promos, store map editor, recipes, users, roles, reviews, activity,
   authenticator, device preview.
+- **Bitcoin payments (backend, plan 09 phase 1)**: `payments` table
+  (`order_id` is NULL for the owner's test invoice; `payment_hash` UNIQUE;
+  status `pending`, `paid` or `expired`) and `orders.paid_at` / `overpaid`
+  (`paid` is separate from the open/done/cancelled status). `internal/lightning`
+  turns a Lightning address into its LNURL-pay request, checks the wallet's
+  min/max sendable, fetches an invoice, decodes BOLT11 (amount, network,
+  payment hash, expiry; fixed field lengths, one `p` and one `s`, exactly one
+  of `d`/`h`, valid features, recovery id and low-S with `n`, recoverable R)
+  and checks the `verify` URL (LUD-21), reporting paid only when a returned
+  secret hashes to the invoice's payment hash. `PaymentsService` reuses an
+  order's pending invoice while it is under 5 minutes old, allows 5 invoices
+  per order and 200 unpaid invoices under 5 minutes old shop-wide, refuses
+  orders that are paid, closed or over 24 hours old, marks the payment and
+  order paid in one transaction (a second paid invoice sets `overpaid`), and
+  polls pending invoices every 3 seconds for 5 minutes then once a minute up
+  to 24 hours, starting at startup so a restart loses nothing. `internal/price`
+  fetches USD/BTC from Coinbase and Kraken, caches for 60 seconds, refuses
+  sources older than 10 minutes or more than 2% apart, and rounds sats up with
+  exact rational math. `internal/safehttp` is the one client for outside URLs:
+  HTTPS only, public IPs only (private, loopback, link-local and IPv6-mapped
+  refused, all resolved addresses checked, checked again after every redirect),
+  5-second limit and 64 KiB reply cap; tests use `ForTests` with fakes in
+  `internal/fakes`. No shopper-facing bitcoin screen yet.
 - **Orders**: `POST /partials/cart/checkout` re-prices the cart and stores an
   unpaid order in `orders`/`order_items` (`services.OrdersService`), then
   returns the receipt the browser keeps. Names, prices and totals are copied
@@ -266,6 +289,10 @@ static/js/store.js        guest localStorage store + hydration
 static/js/scanner.js      camera + BarcodeDetector / ZXing
 static/js/app.js          toasts, grid vars, map fit, HTMX glue
 db/schema.sql             Docker init schema (must mirror internal/db/conn.go)
+internal/safehttp         the checked client for outside URLs (HTTPS, public IPs, 5s, 64 KiB)
+internal/lightning        LNURL-pay, BOLT11 decoder and LUD-21 payment proof
+internal/price            USD/BTC from two sources, cached, sats rounded up
+internal/fakes            fake wallet and price feeds for tests
 internal/testdb           per-test Postgres schemas copied from one template
 internal/testhttp         Strict response writer for handler tests
 docs/plans/               current plans (start at README.md) and finished ones
@@ -339,6 +366,11 @@ There is no sqlc (it was removed; services write SQL by hand).
     Never put an authenticator secret or any code in a page after linking, in
     a log or in the activity log; the reset-owner token travels in the URL
     fragment only.
+16. Every call to an outside URL (wallets, prices, and later relays) uses
+    `internal/safehttp.New()`: HTTPS only, public IPs only, redirects checked
+    again, 5 seconds and 64 KiB. Never use `http.Get` or another client for
+    outside calls; tests use the fakes in `internal/fakes` with
+    `safehttp.ForTests()`, never a real wallet, price feed or DNS service.
 
 ## Deployment model
 
@@ -475,9 +507,9 @@ tables, constraints, indexes and seeded rows for each test; DB tests stay
 sequential in a package because they share the test database. Each run prints
 the covered statement share for every package (`scripts/coverage.js`). The
 fuzz targets are `FuzzParseCartLines`, `FuzzParseWishlistSummaries`,
-`FuzzParseReceipt`, `FuzzParseReviewFields`, `FuzzParseMapSave` and
-`FuzzForwardedClient`; an input that fails is kept under `testdata/fuzz` and
-replayed by the everyday command.
+`FuzzParseReceipt`, `FuzzParseReviewFields`, `FuzzParseMapSave`,
+`FuzzForwardedClient` and `FuzzDecodeInvoice`; an input that fails is kept
+under `testdata/fuzz` and replayed by the everyday command.
 
 Browser tests (`scripts/test.sh browser`) run the Linux build, Postgres and
 headless Chrome in containers sharing one network (the app in Chrome's

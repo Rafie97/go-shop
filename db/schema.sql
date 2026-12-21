@@ -185,7 +185,9 @@ CREATE TABLE IF NOT EXISTS orders (
     total NUMERIC(18, 2) NOT NULL,
     item_count INTEGER NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    closed_at TIMESTAMPTZ
+    closed_at TIMESTAMPTZ,
+    paid_at TIMESTAMPTZ,
+    overpaid BOOLEAN NOT NULL DEFAULT FALSE
 );
 
 CREATE TABLE IF NOT EXISTS order_items (
@@ -197,6 +199,22 @@ CREATE TABLE IF NOT EXISTS order_items (
     quantity INTEGER NOT NULL,
     unit_price NUMERIC(10, 2) NOT NULL,
     PRIMARY KEY (order_id, position)
+);
+
+-- Lightning invoices. order_id is NULL for the owner's test invoice.
+CREATE TABLE IF NOT EXISTS payments (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    order_id UUID REFERENCES orders(id) ON DELETE CASCADE,
+    address TEXT NOT NULL,
+    payment_hash TEXT NOT NULL UNIQUE,
+    invoice TEXT NOT NULL,
+    verify_url TEXT NOT NULL,
+    amount_sat BIGINT NOT NULL,
+    usd_per_btc NUMERIC(18, 2) NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid', 'expired')),
+    expires_at TIMESTAMPTZ NOT NULL,
+    paid_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 -- App settings (for setup status, etc)
@@ -263,6 +281,8 @@ CREATE INDEX IF NOT EXISTS idx_wishlists_user ON wishlists(user_id);
 CREATE INDEX IF NOT EXISTS idx_receipts_user ON receipts(user_id);
 CREATE INDEX IF NOT EXISTS idx_aisle_products_item ON aisle_products(item_id);
 CREATE INDEX IF NOT EXISTS idx_orders_open ON orders(created_at) WHERE status = 'open';
+CREATE INDEX IF NOT EXISTS idx_payments_order ON payments(order_id);
+CREATE INDEX IF NOT EXISTS idx_payments_pending ON payments(status, created_at);
 CREATE INDEX IF NOT EXISTS idx_activity_log_created ON activity_log(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_recovery_codes_user ON recovery_codes(user_id);
 CREATE INDEX IF NOT EXISTS idx_owner_resets_user ON owner_resets(user_id);

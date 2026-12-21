@@ -1,0 +1,180 @@
+package services
+
+import (
+	"context"
+	"encoding/hex"
+	"errors"
+	"log"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// CheckPayment asks the wallet about one pending payment. It marks the payment
+// and its order paid in one transaction, so repeated or simultaneous checks
+// count a payment once. A second paid invoice for the same order sets
+// orders.overpaid. When the invoice expired unpaid the payment is marked
+// expired.
+func (s *PaymentsService) CheckPayment(ctx context.Context, id uuid.UUID) (*Payment, error) {
+	payment, err := s.GetPayment(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if payment.Status == PaymentPaid || payment.Status == PaymentExpired {
+		return payment, nil
+	}
+	raw, err := hex.DecodeString(payment.PaymentHash)
+	if err != nil || len(raw) != 32 {
+		return nil, errors.New("stored payment hash is invalid")
+	}
+	var hash [32]byte
+	copy(hash[:], raw)
+	now := s.now()
+	paid, err := s.Wallet.CheckPayment(ctx, payment.VerifyURL, hash)
+	if err != nil {
+		return nil, err
+	}
+	if !paid {
+		if !now.Before(payment.ExpiresAt) {
+			if _, err := s.pool.Exec(ctx,
+				`UPDATE payments SET status = 'expired' WHERE id = $1 AND status = 'pending'`, id); err != nil {
+				return nil, err
+			}
+			return s.GetPayment(ctx, id)
+		}
+		return payment, nil
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	var status string
+	err = tx.QueryRow(ctx, `SELECT status FROM payments WHERE id = $1 FOR UPDATE`, id).Scan(&status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrPaymentNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if status == PaymentPaid {
+		// Another check recorded it first.
+		if err := tx.Commit(ctx); err != nil {
+			return nil, err
+		}
+		return s.GetPayment(ctx, id)
+	}
+	if _, err := tx.Exec(ctx,
+		`UPDATE payments SET status = 'paid', paid_at = $2 WHERE id = $1`, id, now); err != nil {
+		return nil, err
+	}
+	if payment.OrderID != nil {
+		// The first paid invoice sets paid_at; a second distinct one marks
+		// the order overpaid and keeps the first paid_at.
+		if _, err := tx.Exec(ctx, `
+			UPDATE orders
+			SET paid_at = COALESCE(paid_at, $2),
+			    overpaid = CASE WHEN paid_at IS NULL THEN overpaid ELSE TRUE END
+			WHERE id = $1`, *payment.OrderID, now); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return s.GetPayment(ctx, id)
+}
+
+const (
+	PollFastEvery = 3 * time.Second
+	PollSlowEvery = time.Minute
+	PollMaxAge    = 24 * time.Hour
+)
+
+// CheckDue checks pending payments. old=false checks invoices under 5 minutes
+// old every few seconds; old=true checks the rest up to 24 hours old once a
+// minute (including a last check after expiry, so a late proof is not lost).
+func (s *PaymentsService) CheckDue(ctx context.Context, old bool) error {
+	now := s.now()
+	var (
+		rows pgx.Rows
+		err  error
+	)
+	if old {
+		rows, err = s.pool.Query(ctx, `
+			SELECT id FROM payments
+			WHERE status = 'pending' AND created_at <= $1 AND created_at > $2
+			ORDER BY created_at`,
+			now.Add(-InvoiceReuseWindow), now.Add(-PollMaxAge))
+	} else {
+		rows, err = s.pool.Query(ctx, `
+			SELECT id FROM payments
+			WHERE status = 'pending' AND created_at > $1
+			ORDER BY created_at`, now.Add(-InvoiceReuseWindow))
+	}
+	if err != nil {
+		return err
+	}
+	var ids []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	var firstErr error
+	for _, id := range ids {
+		if ctx.Err() != nil {
+			break
+		}
+		if _, err := s.CheckPayment(ctx, id); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
+// StartPoller checks pending payments until ctx is done: new invoices every
+// few seconds for 5 minutes, older ones once a minute until they expire, for
+// 24 hours at most. It checks once at startup so payments made before a
+// restart are still recorded.
+func (s *PaymentsService) StartPoller(ctx context.Context) {
+	fast, slow := s.PollFast, s.PollSlow
+	if fast <= 0 {
+		fast = PollFastEvery
+	}
+	if slow <= 0 {
+		slow = PollSlowEvery
+	}
+	logErr := func(err error) {
+		if err != nil && ctx.Err() == nil {
+			log.Printf("payments: polling: %v", err)
+		}
+	}
+	logErr(s.CheckDue(ctx, false))
+	logErr(s.CheckDue(ctx, true))
+
+	fastTick := time.NewTicker(fast)
+	slowTick := time.NewTicker(slow)
+	defer fastTick.Stop()
+	defer slowTick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-fastTick.C:
+			logErr(s.CheckDue(ctx, false))
+		case <-slowTick.C:
+			logErr(s.CheckDue(ctx, true))
+		}
+	}
+}

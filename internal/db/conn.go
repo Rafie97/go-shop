@@ -300,6 +300,26 @@ func runMigrationStatements(pool *pgxpool.Pool) error {
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_recovery_codes_user ON recovery_codes(user_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_owner_resets_user ON owner_resets(user_id)`,
+		// Lightning payments (plan 09, phase 1). Paid is separate from the
+		// open, done and cancelled order status.
+		`ALTER TABLE orders ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ`,
+		`ALTER TABLE orders ADD COLUMN IF NOT EXISTS overpaid BOOLEAN NOT NULL DEFAULT FALSE`,
+		`CREATE TABLE IF NOT EXISTS payments (
+			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+			order_id UUID REFERENCES orders(id) ON DELETE CASCADE,
+			address TEXT NOT NULL,
+			payment_hash TEXT NOT NULL UNIQUE,
+			invoice TEXT NOT NULL,
+			verify_url TEXT NOT NULL,
+			amount_sat BIGINT NOT NULL,
+			usd_per_btc NUMERIC(18, 2) NOT NULL,
+			status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid', 'expired')),
+			expires_at TIMESTAMPTZ NOT NULL,
+			paid_at TIMESTAMPTZ,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_payments_order ON payments(order_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_payments_pending ON payments(status, created_at)`,
 	}
 
 	for _, stmt := range statements {

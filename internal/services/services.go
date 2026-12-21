@@ -2,6 +2,9 @@ package services
 
 import (
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/rafa/go-shop/internal/lightning"
+	"github.com/rafa/go-shop/internal/price"
+	"github.com/rafa/go-shop/internal/safehttp"
 )
 
 type Services struct {
@@ -15,10 +18,12 @@ type Services struct {
 	Reviews  *ReviewsService
 	Receipts *ReceiptsService
 	Orders   *OrdersService
+	Payments *PaymentsService
 	Setup    *SetupService
 }
 
 func New(pool *pgxpool.Pool) *Services {
+	httpClient := safehttp.New()
 	return &Services{
 		Items:    NewItemsService(pool),
 		Cart:     NewCartService(),
@@ -30,6 +35,7 @@ func New(pool *pgxpool.Pool) *Services {
 		Reviews:  NewReviewsService(pool),
 		Receipts: NewReceiptsService(),
 		Orders:   NewOrdersService(pool),
+		Payments: NewPaymentsService(pool, lightning.New(httpClient), price.New(httpClient)),
 		Setup:    NewSetupService(pool),
 	}
 }

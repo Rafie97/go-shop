@@ -199,3 +199,74 @@ Questions:
 
 To check by hand:
 - NixOS VM test and real ACME/phone checks remain as in step 3.
+
+## Step 5 — Plan 09, phase 1: Invoices and payments
+
+Commit: this step's commit on `overnight-build`.
+
+What was built:
+- `internal/safehttp`: the one client for outside URLs. HTTPS only, public IPs
+  only (private, loopback, link-local, CGNAT, documentation ranges and
+  IPv6-mapped private addresses refused; every resolved address checked
+  before dialing; checked again after each redirect), 5-second whole-request
+  limit, 64 KiB reply cap, no environment proxy. `ForTests` allows HTTP on
+  127.0.0.1 for fakes; `GetWithHeader` returns Date for price freshness.
+- `internal/lightning`: `AddressURL` (user@domain to LNURL-pay, strict),
+  `RequestInvoice` (checks tag, min/max sendable, callback HTTPS/same scheme,
+  status, verify URL, decodes and checks the invoice), `DecodeInvoice` (BOLT11
+  bech32, amount multipliers, payment hash, expiry, field lengths, duplicate
+  field rules, features, recovery id, R/S bounds, low-S with `n`, cheap
+  recoverable-R check) and `CheckPayment` (LUD-21: paid only when
+  SHA-256(preimage) equals the invoice's payment hash; settled alone ignored).
+- `internal/price`: Coinbase and Kraken, 60-second cache, refuses a down,
+  malformed, zero, negative, non-number, stale (over 10 minutes) or over 2%
+  apart answer; `SatsForCents` rounds up with exact rational math.
+- `internal/fakes`: fake LNURL-pay/LUD-21 wallet (slow, down, bad data, wrong
+  amount, no verify URL, twice, lying verify) and fake price feed, plus a
+  BOLT11 builder for tests. No real wallet, price feed or DNS is touched.
+- `payments` table and `orders.paid_at` / `overpaid` in `db/schema.sql` and
+  `internal/db/conn.go`; upgrade fixture `plan-09-phase-1.sql`.
+- `PaymentsService`: invoice reuse under 5 minutes, 5 invoices per order,
+  200 unpaid invoices under 5 minutes shop-wide (re-checked under an advisory
+  lock after the wallet call, so 50 parallel requests cannot pass them),
+  refuses paid, closed or over-24-hour orders, 1000-sat owner test invoice,
+  and `CheckPayment` marking payment and order paid in one transaction
+  (repeat and concurrent checks count once; a second paid invoice sets
+  `overpaid`). `CheckDue`/`StartPoller` run at startup and then every 3
+  seconds for new invoices and once a minute up to 24 hours for the rest, so a
+  payment still counts after the shopper leaves, after 5 minutes, after a
+  restart or after the address changes.
+- Fuzz target `FuzzDecodeInvoice` added to `scripts/test.sh fuzz`; coverage
+  floor now also requires 90% in `internal/lightning`, `internal/price` and
+  `internal/safehttp`.
+
+Checks:
+- `scripts/test.sh go ./internal/lightning ./internal/price ./internal/safehttp ./internal/services ./internal/db`:
+  all pass. Coverage: lightning 90.0%, price 95.7%, safehttp 95.5%, services
+  54.1% (payments code 100% on payments.go, 69-83% on the longer functions).
+- `scripts/test.sh`: all checks passed; coverage 17.9% all packages;
+  internal/lightning 90.0%, internal/price 95.7%, internal/safehttp 95.5%,
+  internal/auth 90.7%.
+- `scripts/test.sh race`: race check passed; Slowest:
+  TestKnownDeviceLoginSurvivesGuessFlood 7.8s,
+  TestAdminSessionMutationRoutesHandleBadInput 1.9s,
+  TestResetOwnerThroughRouter 0.94s.
+- `scripts/test.sh fuzz`: fuzz checks passed, including the new
+  `FuzzDecodeInvoice` (last lines: `ok github.com/rafa/go-shop/internal/lightning 31.216s`,
+  `== Fuzz checks passed`).
+- `scripts/test.sh browser`: 114 passed, 0 failed (no UI changes this step).
+
+What is missing: the screens (plan 09 phase 2) are not built, so nothing in
+the app calls `PaymentsService` yet. The BOLT11 decoder checks structure,
+features and the cheap signature rules; it does not verify the ECDSA
+signature itself (nothing is paid from the invoice, and the key comes from
+the invoice), and the plan's verify list is met by the other checks.
+
+Questions:
+- `orders.paid_at` is set even when the order is already done/cancelled (a
+  shopper can pay an invoice from before staff closed the till order); the
+  staff pages will show it in phase 2 as "warn staff who cancel a paid order".
+- `payments.usd_per_btc` is 0 for the owner's test invoice (no price needed).
+
+To check by hand:
+- With real wallets and real money in phase 5's by-hand check list.

@@ -100,6 +100,7 @@ if [ "$mode" = fuzz ]; then
 	go test -tags testcost -run '^$' -fuzz '^FuzzParseReviewFields$' -fuzztime "$fuzztime" ./internal/handlers/partials
 	go test -tags testcost -run '^$' -fuzz '^FuzzParseMapSave$' -fuzztime "$fuzztime" ./internal/handlers/admin
 	go test -tags testcost -run '^$' -fuzz '^FuzzForwardedClient$' -fuzztime "$fuzztime" ./internal/reqinfo
+	go test -tags testcost -run '^$' -fuzz '^FuzzDecodeInvoice$' -fuzztime "$fuzztime" ./internal/lightning
 	step "Fuzz checks passed"
 	exit
 fi

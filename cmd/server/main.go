@@ -78,6 +78,8 @@ func main() {
 	h.PublicPosts.StartJanitor(cleanupCtx, time.Minute)
 	h.ReviewPosts.StartJanitor(cleanupCtx, time.Minute)
 	h.OrderPosts.StartJanitor(cleanupCtx, time.Minute)
+	// Check pending Lightning invoices in the background until shutdown.
+	go svc.Payments.StartPoller(cleanupCtx)
 	go func() {
 		prune := func() {
 			if err := h.Auth.Sessions.Cleanup(cleanupCtx); err != nil && cleanupCtx.Err() == nil {
