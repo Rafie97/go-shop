@@ -3,6 +3,7 @@
 #
 #   scripts/test.sh                        everything: templ, vet, build, Go and browser-side tests
 #   scripts/test.sh race                   the Go tests again with the race detector, in a container
+#   scripts/test.sh fuzz                   each fuzz target for 30 seconds
 #   scripts/test.sh go ./internal/router   only go test, with any go test arguments
 #
 # Needs Docker. The tests use their own Postgres container, which is removed at
@@ -19,9 +20,9 @@ fi
 
 mode="${1:-all}"
 case "$mode" in
-all | race | go) ;;
+all | race | go | fuzz) ;;
 *)
-	sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'
+	sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
 	exit 2
 	;;
 esac
@@ -76,6 +77,19 @@ go run github.com/a-h/templ/cmd/templ generate
 rmdir "$lock"
 locked=
 
+if [ "$mode" = fuzz ]; then
+	step "Fuzzing each target for 30 seconds"
+	fuzztime="${FUZZTIME:-30s}"
+	go test -tags testcost -run '^$' -fuzz '^FuzzParseCartLines$' -fuzztime "$fuzztime" ./internal/handlers/partials
+	go test -tags testcost -run '^$' -fuzz '^FuzzParseWishlistSummaries$' -fuzztime "$fuzztime" ./internal/handlers/partials
+	go test -tags testcost -run '^$' -fuzz '^FuzzParseReceipt$' -fuzztime "$fuzztime" ./internal/handlers/partials
+	go test -tags testcost -run '^$' -fuzz '^FuzzParseReviewFields$' -fuzztime "$fuzztime" ./internal/handlers/partials
+	go test -tags testcost -run '^$' -fuzz '^FuzzParseMapSave$' -fuzztime "$fuzztime" ./internal/handlers/admin
+	go test -tags testcost -run '^$' -fuzz '^FuzzForwardedClient$' -fuzztime "$fuzztime" ./internal/reqinfo
+	step "Fuzz checks passed"
+	exit
+fi
+
 if [ "$mode" = race ]; then
 	step "Go tests with the race detector"
 	here="$(pwd -W 2>/dev/null || pwd)"
@@ -114,7 +128,7 @@ gotests() { # log name, go test arguments
 	node scripts/test-budget.js "$logs/$name.json" >"$logs/$name" 2>&1 || status=1
 	return "$status"
 }
-gotests go -tags testcost ./... &
+gotests go -tags testcost -coverprofile="$logs/cover.out" ./... &
 gotest=$!
 gotests cost -run "^TestProductionCost" ./internal/auth &
 cost=$!
@@ -138,5 +152,8 @@ if [ "$failed" -ne 0 ]; then
 	step "Some checks failed"
 	exit 1
 fi
+
+step "Coverage"
+node scripts/coverage.js "$logs/cover.out"
 
 step "All checks passed"

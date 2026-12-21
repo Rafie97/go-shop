@@ -274,6 +274,29 @@ func (h *Handler) ItemReviews(w http.ResponseWriter, r *http.Request) {
 	h.renderReviews(w, r, itemID, "")
 }
 
+// parseReviewFields validates the review form. It returns the fields and a
+// message for the shopper when something is wrong.
+func parseReviewFields(ratingRaw, nameRaw, textRaw string) (rating int, name, text, errMsg string) {
+	rating, err := strconv.Atoi(ratingRaw)
+	if err != nil || rating < 1 || rating > 5 {
+		return 0, "", "", "Choose a rating from 1 to 5"
+	}
+
+	text = strings.TrimSpace(textRaw)
+	if utf8.RuneCountInString(text) > 2000 {
+		return 0, "", "", "Reviews can be up to 2000 characters"
+	}
+
+	name = strings.TrimSpace(nameRaw)
+	if utf8.RuneCountInString(name) > maxReviewNameLen {
+		return 0, "", "", "Names can be up to 100 characters"
+	}
+	if name == "" {
+		name = "Guest"
+	}
+	return rating, name, text, ""
+}
+
 func (h *Handler) ItemReviewSubmit(w http.ResponseWriter, r *http.Request) {
 	authorID := guestIDFromRequest(r)
 	if authorID == uuid.Nil {
@@ -292,25 +315,11 @@ func (h *Handler) ItemReviewSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rating, err := strconv.Atoi(r.FormValue("rating"))
-	if err != nil || rating < 1 || rating > 5 {
-		h.renderReviews(w, r, itemID, "Choose a rating from 1 to 5")
+	rating, name, text, errMsg := parseReviewFields(
+		r.FormValue("rating"), r.FormValue("name"), r.FormValue("text"))
+	if errMsg != "" {
+		h.renderReviews(w, r, itemID, errMsg)
 		return
-	}
-
-	text := strings.TrimSpace(r.FormValue("text"))
-	if utf8.RuneCountInString(text) > 2000 {
-		h.renderReviews(w, r, itemID, "Reviews can be up to 2000 characters")
-		return
-	}
-
-	name := strings.TrimSpace(r.FormValue("name"))
-	if utf8.RuneCountInString(name) > maxReviewNameLen {
-		h.renderReviews(w, r, itemID, "Names can be up to 100 characters")
-		return
-	}
-	if name == "" {
-		name = "Guest"
 	}
 
 	if err := h.Services.Reviews.Upsert(r.Context(), itemID, authorID, name, rating, text); err != nil {

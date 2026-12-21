@@ -242,6 +242,8 @@ static/js/store.js        guest localStorage store + hydration
 static/js/scanner.js      camera + BarcodeDetector / ZXing
 static/js/app.js          toasts, grid vars, map fit, HTMX glue
 db/schema.sql             Docker init schema (must mirror internal/db/conn.go)
+internal/testdb           per-test Postgres schemas copied from one template
+internal/testhttp         Strict response writer for handler tests
 docs/plans/               current plans (start at README.md) and finished ones
 ```
 
@@ -403,6 +405,7 @@ go build -o bin/server ./cmd/server
 scripts/test.sh                        # templates, vet, build, Go and JS tests
 scripts/test.sh go ./internal/router   # only go test, with any arguments
 scripts/test.sh race                   # Go tests with the race detector, in a container
+scripts/test.sh fuzz                   # each fuzz target for 30 seconds
 
 # Local run against the docker compose dev database:
 DATABASE_URL="postgres://goshop:goshop@localhost:5432/goshop?sslmode=disable" go run ./cmd/server
@@ -431,10 +434,24 @@ detector); the few exceptions are listed in `scripts/test-budgets.txt`. A
 test uses only its own schema, temp directory and fakes on `127.0.0.1:0`,
 so two runs of the script can go at once.
 
-Test rules: a bug fix starts with a test that fails. Wrap routers in
-`testhttp.Strict`, which fails when a header is set too late to reach the
-browser. Use fakes, never real outside services. The full rules and the coming
-browser, fuzz and image tests are in `docs/plans/11-tests.md`.
+`internal/testdb` migrates one template schema per test process and copies its
+tables, constraints, indexes and seeded rows for each test; DB tests stay
+sequential in a package because they share the test database. Each run prints
+the covered statement share for every package (`scripts/coverage.js`). The
+fuzz targets are `FuzzParseCartLines`, `FuzzParseWishlistSummaries`,
+`FuzzParseReceipt`, `FuzzParseReviewFields`, `FuzzParseMapSave` and
+`FuzzForwardedClient`; an input that fails is kept under `testdata/fuzz` and
+replayed by the everyday command.
+
+Test rules (the full list is in `docs/plans/11-tests.md`): a bug fix starts
+with a test that fails. Test through HTTP where a person would notice the
+problem, and wrap routers in `testhttp.Strict`, which fails when a header is
+set too late to reach the browser. Use fakes, never real outside services.
+Pass in a clock instead of waiting. Anything that changes money, orders or
+owners gets a test with two requests arriving at once and one where the server
+stops halfway. A flaky test is a bug: fix it or the code, never retry. Keep to
+the time limits and never raise a budget to pass. The coming browser and image
+tests are in `docs/plans/11-tests.md`.
 
 ## Known gaps (reviewed 2026-12-19)
 

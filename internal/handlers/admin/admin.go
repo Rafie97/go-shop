@@ -598,40 +598,59 @@ func (h *Handler) MapSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var mapInput struct {
-		Width  int `json:"width"`
-		Height int `json:"height"`
-		Aisles []struct {
-			X       int      `json:"x"`
-			Y       int      `json:"y"`
-			ItemIDs []string `json:"item_ids"`
-		} `json:"aisles"`
-		Walls []services.Coordinate `json:"walls"`
-	}
-
-	if err := json.Unmarshal([]byte(r.FormValue("map_data")), &mapInput); err != nil {
+	input, err := parseMapSave(r.FormValue("map_data"))
+	if err != nil {
+		if errors.Is(err, errInvalidMapDimensions) {
+			http.Error(w, "Invalid map dimensions", http.StatusBadRequest)
+			return
+		}
 		http.Error(w, "Invalid map data", http.StatusBadRequest)
 		return
 	}
 
-	// Same bounds as the editor's Resize validation. Without this, a payload
-	// with missing dimensions (0x0) would pass every aisle through the bounds
-	// filter below and wipe the whole map.
-	if mapInput.Width < 5 || mapInput.Width > 50 || mapInput.Height < 5 || mapInput.Height > 50 {
-		http.Error(w, "Invalid map dimensions", http.StatusBadRequest)
+	if err := h.Services.StoreMap.SaveMap(r.Context(), input); err != nil {
+		http.Error(w, "Failed to save map", http.StatusInternalServerError)
 		return
+	}
+
+	w.Write([]byte("Map saved successfully"))
+}
+
+var errInvalidMapDimensions = errors.New("invalid map dimensions")
+
+type mapSaveRequest struct {
+	Width  int `json:"width"`
+	Height int `json:"height"`
+	Aisles []struct {
+		X       int      `json:"x"`
+		Y       int      `json:"y"`
+		ItemIDs []string `json:"item_ids"`
+	} `json:"aisles"`
+	Walls []services.Coordinate `json:"walls"`
+}
+
+// parseMapSave reads the editor's JSON payload. The bounds match the editor's
+// Resize validation: without them a payload with missing dimensions (0x0)
+// would pass every aisle through the bounds filter and wipe the whole map.
+func parseMapSave(raw string) (services.SaveMapInput, error) {
+	var req mapSaveRequest
+	if err := json.Unmarshal([]byte(raw), &req); err != nil {
+		return services.SaveMapInput{}, err
+	}
+	if req.Width < 5 || req.Width > 50 || req.Height < 5 || req.Height > 50 {
+		return services.SaveMapInput{}, errInvalidMapDimensions
 	}
 
 	input := services.SaveMapInput{
 		StoreID: "main",
-		Width:   mapInput.Width,
-		Height:  mapInput.Height,
-		Walls:   mapInput.Walls,
+		Width:   req.Width,
+		Height:  req.Height,
+		Walls:   req.Walls,
 	}
-	for _, aisle := range mapInput.Aisles {
+	for _, aisle := range req.Aisles {
 		itemIDs := make([]uuid.UUID, 0, len(aisle.ItemIDs))
-		for _, raw := range aisle.ItemIDs {
-			if id, err := uuid.Parse(raw); err == nil {
+		for _, rawID := range aisle.ItemIDs {
+			if id, err := uuid.Parse(rawID); err == nil {
 				itemIDs = append(itemIDs, id)
 			}
 		}
@@ -641,13 +660,7 @@ func (h *Handler) MapSave(w http.ResponseWriter, r *http.Request) {
 			ItemIDs: itemIDs,
 		})
 	}
-
-	if err := h.Services.StoreMap.SaveMap(r.Context(), input); err != nil {
-		http.Error(w, "Failed to save map", http.StatusInternalServerError)
-		return
-	}
-
-	w.Write([]byte("Map saved successfully"))
+	return input, nil
 }
 
 func (h *Handler) Users(w http.ResponseWriter, r *http.Request) {

@@ -2,7 +2,6 @@ package services
 
 import (
 	"errors"
-	"math"
 	"time"
 
 	"github.com/google/uuid"
@@ -13,12 +12,10 @@ var ErrEmptyCart = errors.New("cart is empty")
 
 // ReceiptsService prices guest checkouts into receipt snapshots. OrdersService
 // stores them; the browser keeps its own copy in localStorage.
-type ReceiptsService struct {
-	taxRate float64
-}
+type ReceiptsService struct{}
 
 func NewReceiptsService() *ReceiptsService {
-	return &ReceiptsService{taxRate: TaxRate}
+	return &ReceiptsService{}
 }
 
 type ReceiptLine struct {
@@ -55,6 +52,7 @@ func (s *ReceiptsService) Checkout(items []models.Item, lines []CartLine) (*Rece
 		ID:        uuid.New(),
 		CreatedAt: time.Now().UTC(),
 	}
+	var subtotalCents int64
 	for _, line := range lines {
 		item, ok := byID[line.ItemID]
 		if !ok || line.Quantity < 1 {
@@ -67,14 +65,16 @@ func (s *ReceiptsService) Checkout(items []models.Item, lines []CartLine) (*Rece
 			Quantity:        line.Quantity,
 			PriceAtPurchase: item.Price,
 		})
-		receipt.Subtotal += item.Price * float64(line.Quantity)
+		subtotalCents += priceCents(item.Price) * int64(line.Quantity)
 		receipt.ItemCount += line.Quantity
 	}
 	if len(receipt.Lines) == 0 {
 		return nil, ErrEmptyCart
 	}
 
-	receipt.Amount = math.Round(receipt.Subtotal*(1+s.taxRate)*100) / 100
-	receipt.Tax = receipt.Amount - receipt.Subtotal
+	totalCents := totalCentsWithTax(subtotalCents)
+	receipt.Subtotal = float64(subtotalCents) / 100
+	receipt.Amount = float64(totalCents) / 100
+	receipt.Tax = float64(totalCents-subtotalCents) / 100
 	return receipt, nil
 }
