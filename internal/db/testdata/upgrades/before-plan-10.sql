@@ -226,7 +226,14 @@ INSERT INTO sessions (user_id, token, expires_at) VALUES
 
 INSERT INTO items (id, barcode, name, category, price, promo, stock) VALUES
     ('aaaaaaaa-0000-0000-0000-000000000001', '111', 'Apples', 'Fruit', 1.50, FALSE, 10),
-    ('aaaaaaaa-0000-0000-0000-000000000002', '222', 'Beans', 'Pantry', 2.00, TRUE, 5);
+    ('aaaaaaaa-0000-0000-0000-000000000002', '222', 'Beans', 'Pantry', 2.00, TRUE, 5),
+    ('aaaaaaaa-0000-0000-0000-000000000003', '123', 'Barcode 123', 'Legacy', 1.00, FALSE, 1),
+    ('aaaaaaaa-0000-0000-0000-000000000004', ' 123 ', 'Padded barcode 123', 'Legacy', 1.00, FALSE, 1),
+    ('aaaaaaaa-0000-0000-0000-000000000005', ' 456 ', 'Padded barcode 456 first', 'Legacy', 1.00, FALSE, 1),
+    ('aaaaaaaa-0000-0000-0000-000000000006', '', 'Empty barcode', 'Legacy', 1.00, FALSE, 1),
+    ('aaaaaaaa-0000-0000-0000-000000000007', '   ', 'Spaces-only barcode', 'Legacy', 1.00, FALSE, 1),
+    ('aaaaaaaa-0000-0000-0000-000000000008', '  456', 'Padded barcode 456 second', 'Legacy', 1.00, FALSE, 1),
+    ('aaaaaaaa-0000-0000-0000-000000000009', ' 789 ', 'Noncolliding padded barcode', 'Legacy', 1.00, FALSE, 1);
 
 INSERT INTO price_history (item_id, price) VALUES
     ('aaaaaaaa-0000-0000-0000-000000000001', 1.25),

@@ -169,11 +169,53 @@ func checkBeforePlan10Upgrade(t *testing.T, pool *pgxpool.Pool) {
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM users`).Scan(&users); err != nil || users != 3 {
 		t.Fatalf("users after upgrade = %d err=%v, want 3", users, err)
 	}
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM items`).Scan(&items); err != nil || items != 2 {
-		t.Fatalf("items after upgrade = %d err=%v, want 2", items, err)
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM items`).Scan(&items); err != nil || items != 9 {
+		t.Fatalf("items after upgrade = %d err=%v, want 9", items, err)
 	}
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM orders`).Scan(&orders); err != nil || orders != 1 {
 		t.Fatalf("orders after upgrade = %d err=%v, want 1", orders, err)
+	}
+	var barcodes, distinctBarcodes, nonNullBarcodes int
+	if err := pool.QueryRow(ctx, `
+		SELECT count(*), count(DISTINCT barcode), count(barcode) FROM items`,
+	).Scan(&barcodes, &distinctBarcodes, &nonNullBarcodes); err != nil {
+		t.Fatal(err)
+	}
+	if barcodes != 9 || nonNullBarcodes != 7 || distinctBarcodes != 7 {
+		t.Fatalf("barcodes after upgrade: items=%d non-null=%d distinct=%d, want 9/7/7",
+			barcodes, nonNullBarcodes, distinctBarcodes)
+	}
+	rows, err := pool.Query(ctx, `SELECT id::text, COALESCE(barcode, '<null>') FROM items ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotBarcodes := map[string]string{}
+	for rows.Next() {
+		var id, barcode string
+		if err := rows.Scan(&id, &barcode); err != nil {
+			rows.Close()
+			t.Fatal(err)
+		}
+		gotBarcodes[id] = barcode
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{
+		"aaaaaaaa-0000-0000-0000-000000000001": "111",
+		"aaaaaaaa-0000-0000-0000-000000000002": "222",
+		"aaaaaaaa-0000-0000-0000-000000000003": "123",
+		"aaaaaaaa-0000-0000-0000-000000000004": " 123 ",
+		"aaaaaaaa-0000-0000-0000-000000000005": " 456 ",
+		"aaaaaaaa-0000-0000-0000-000000000006": "<null>",
+		"aaaaaaaa-0000-0000-0000-000000000007": "<null>",
+		"aaaaaaaa-0000-0000-0000-000000000008": "  456",
+		"aaaaaaaa-0000-0000-0000-000000000009": "789",
+	} {
+		if got := gotBarcodes[id]; got != want {
+			t.Fatalf("item %s barcode = %q, want %q", id, got, want)
+		}
 	}
 
 	var roleID string

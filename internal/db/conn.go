@@ -232,8 +232,21 @@ func runMigrationStatements(pool *pgxpool.Pool) error {
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_orders_open ON orders(created_at) WHERE status = 'open'`,
 		// Older code stored '' (or padded values) when these fields were
-		// cleared; empty now always means NULL. Idempotent.
-		`UPDATE items SET barcode = NULLIF(btrim(barcode), '') WHERE barcode IS DISTINCT FROM NULLIF(btrim(barcode), '')`,
+		// cleared; empty now always means NULL. Idempotent. A padded barcode
+		// is only trimmed when no other item's trimmed barcode is the same,
+		// so an upgrade never collides on the unique barcode or takes one
+		// item's barcode for another.
+		`UPDATE items SET barcode = NULL WHERE barcode IS NOT NULL AND btrim(barcode) = ''`,
+		`UPDATE items AS i SET barcode = btrim(i.barcode)
+		WHERE i.barcode IS NOT NULL
+		  AND btrim(i.barcode) <> ''
+		  AND i.barcode <> btrim(i.barcode)
+		  AND NOT EXISTS (
+			SELECT 1 FROM items AS j
+			WHERE j.id <> i.id
+			  AND j.barcode IS NOT NULL
+			  AND btrim(j.barcode) = btrim(i.barcode)
+		  )`,
 		`UPDATE items SET category = NULLIF(btrim(category), '') WHERE category IS DISTINCT FROM NULLIF(btrim(category), '')`,
 		`UPDATE items SET image_link = NULLIF(btrim(image_link), '') WHERE image_link IS DISTINCT FROM NULLIF(btrim(image_link), '')`,
 		`CREATE INDEX IF NOT EXISTS idx_activity_log_created ON activity_log(created_at DESC)`,

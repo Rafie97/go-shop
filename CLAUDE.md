@@ -375,8 +375,10 @@ There is no sqlc (it was removed; services write SQL by hand).
 7. Items: barcode, category and image link are nullable. In
    `UpdateItemInput` (and `PUT /admin/inventory/{id}`) a field that is not
    sent is left unchanged and a field sent empty (or whitespace) is cleared
-   to NULL (startup migrations also turn old `''`/padded values into NULL
-   or trimmed text), so any number of items can have no barcode; the edit
+   to NULL (startup migrations turn old `''`/whitespace-only values into
+   NULL and trim padded ones; padded barcodes are left unchanged when
+   trimming would collide with another item's barcode), so any number of
+   items can have no barcode; the edit
    form's promo checkbox only counts when `promo_present` is sent; a barcode already
    used by another item returns `services.ErrDuplicateBarcode`, shown as a
    toast. Admin form errors use `toastNoSwap` (toast + `HX-Reswap: none`)
