@@ -317,6 +317,9 @@ details. Remove the mark when the feature lands.
   `/api/items/barcode/{barcode}`.
 - **Backend**: Go 1.23+ (chi, pgx/v5, templ, skip2/go-qrcode), PostgreSQL.
   Schema is created idempotently at startup and by `db/schema.sql` for Docker.
+- **Ownership transfer**: transferring ownership requires the target account to
+  have a confirmed authenticator linked, rechecked inside the transfer
+  transaction before the owner changes.
 
 ## Layout
 

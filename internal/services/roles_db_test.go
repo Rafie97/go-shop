@@ -86,10 +86,89 @@ func TestRolesOwnerOnlyAndDeleteInUse(t *testing.T) {
 	}
 }
 
+func enrollAuthenticator(t *testing.T, a *auth.Auth, userID uuid.UUID) {
+	t.Helper()
+	ctx := context.Background()
+	now := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+	secret, err := a.BeginLinking(ctx, userID, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := auth.DecodeTOTPSecret(secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ConfirmLinking(ctx, userID, auth.TOTPCodeAt(raw, now), now); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTransferOwnershipRequiresTargetAuthenticator(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	a := auth.New(pool, time.Hour)
+	a.SetAppKey([]byte("0123456789abcdef0123456789abcdef"))
+	svc := services.New(pool)
+	ownerID := newOwner(t, svc, a)
+	enrollAuthenticator(t, a, ownerID)
+
+	target, err := svc.Users.CreateStaff(ctx, ownerID, services.CreateStaffInput{
+		Username: "mia", Password: "password123", Name: "Mia", RoleID: auth.RoleManagerID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A target with no authenticator cannot become owner, and nothing changes.
+	if err := svc.Roles.TransferOwnership(ctx, ownerID, target.ID); !errors.Is(err, services.ErrTransferTargetNeedsAuthenticator) {
+		t.Fatalf("transfer to unenrolled target err = %v, want ErrTransferTargetNeedsAuthenticator", err)
+	}
+	owner, err := svc.Users.GetByID(ctx, ownerID)
+	if err != nil || !owner.IsOwner {
+		t.Fatalf("owner after refused transfer = %+v err=%v, want owner", owner, err)
+	}
+	staff, err := svc.Users.GetByID(ctx, target.ID)
+	if err != nil || staff.IsOwner || staff.RoleID != auth.RoleManagerID {
+		t.Fatalf("target after refused transfer = %+v err=%v, want unchanged manager", staff, err)
+	}
+
+	// A pending link does not count until it is confirmed.
+	now := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+	secret, err := a.BeginLinking(ctx, target.ID, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Roles.TransferOwnership(ctx, ownerID, target.ID); !errors.Is(err, services.ErrTransferTargetNeedsAuthenticator) {
+		t.Fatalf("transfer to pending target err = %v, want ErrTransferTargetNeedsAuthenticator", err)
+	}
+
+	// With a confirmed authenticator the transfer succeeds.
+	raw, err := auth.DecodeTOTPSecret(secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ConfirmLinking(ctx, target.ID, auth.TOTPCodeAt(raw, now), now); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := svc.Roles.TransferOwnership(ctx, ownerID, target.ID); err != nil {
+		t.Fatalf("transfer to enrolled target: %v", err)
+	}
+	newOwner, err := svc.Users.GetByID(ctx, target.ID)
+	if err != nil || !newOwner.IsOwner {
+		t.Fatalf("target after transfer = %+v err=%v, want owner", newOwner, err)
+	}
+	formerOwner, err := svc.Users.GetByID(ctx, ownerID)
+	if err != nil || formerOwner.IsOwner || formerOwner.RoleID != auth.RoleAdminID {
+		t.Fatalf("former owner = %+v err=%v, want non-owner admin", formerOwner, err)
+	}
+}
+
 func TestTransferOwnershipIsAtomicAndConcurrent(t *testing.T) {
 	pool := testdb.New(t)
 	ctx := context.Background()
 	a := auth.New(pool, time.Hour)
+	a.SetAppKey([]byte("0123456789abcdef0123456789abcdef"))
 	svc := services.New(pool)
 	ownerID := newOwner(t, svc, a)
 
@@ -99,12 +178,14 @@ func TestTransferOwnershipIsAtomicAndConcurrent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	enrollAuthenticator(t, a, mia.ID)
 	bob, err := svc.Users.CreateStaff(ctx, ownerID, services.CreateStaffInput{
 		Username: "bob", Password: "password123", Name: "Bob", RoleID: auth.RoleManagerID,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	enrollAuthenticator(t, a, bob.ID)
 
 	// Nobody but the owner can transfer ownership.
 	if err := svc.Roles.TransferOwnership(ctx, mia.ID, bob.ID); !errors.Is(err, services.ErrOwnerOnly) {

@@ -378,6 +378,8 @@ func userErrorMessage(err error) string {
 		return "You do not have permission to do that."
 	case errors.Is(err, services.ErrOwnerOnly):
 		return "Only the owner can do that."
+	case errors.Is(err, services.ErrTransferTargetNeedsAuthenticator):
+		return "The new owner must link an authenticator app first."
 	case errors.Is(err, services.ErrRoleNotFound):
 		return "That role no longer exists."
 	case errors.Is(err, services.ErrRoleInUse):

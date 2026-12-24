@@ -15,12 +15,13 @@ import (
 )
 
 var (
-	ErrRoleNotFound  = errors.New("role not found")
-	ErrRoleNameTaken = errors.New("a role with that name already exists")
-	ErrRoleNameEmpty = errors.New("enter a role name")
-	ErrRoleNameLong  = errors.New("the role name can be at most 255 characters")
-	ErrRoleInUse     = errors.New("the role is held by a staff account")
-	ErrOwnerOnly     = errors.New("only the owner can do that")
+	ErrRoleNotFound                     = errors.New("role not found")
+	ErrRoleNameTaken                    = errors.New("a role with that name already exists")
+	ErrRoleNameEmpty                    = errors.New("enter a role name")
+	ErrRoleNameLong                     = errors.New("the role name can be at most 255 characters")
+	ErrRoleInUse                        = errors.New("the role is held by a staff account")
+	ErrOwnerOnly                        = errors.New("only the owner can do that")
+	ErrTransferTargetNeedsAuthenticator = errors.New("the new owner must link an authenticator app first")
 )
 
 type RolesService struct {
@@ -340,6 +341,18 @@ func (s *RolesService) TransferOwnership(ctx context.Context, actorID, targetID 
 	}
 	if target.Disabled || target.RoleID == uuid.Nil {
 		return ErrNotAllowed
+	}
+
+	var hasAuthenticator bool
+	if err := tx.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM user_authenticators
+			WHERE user_id = $1 AND secret IS NOT NULL
+		)`, target.ID).Scan(&hasAuthenticator); err != nil {
+		return err
+	}
+	if !hasAuthenticator {
+		return ErrTransferTargetNeedsAuthenticator
 	}
 
 	adminRoleID, err := ensureAdminRoleTx(ctx, tx)

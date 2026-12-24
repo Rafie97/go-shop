@@ -64,6 +64,23 @@ func seedOwner(t *testing.T, h *handlers.Handlers) uuid.UUID {
 	return users[0].ID
 }
 
+func enrollAuthenticator(t *testing.T, h *handlers.Handlers, userID uuid.UUID) {
+	t.Helper()
+	ctx := context.Background()
+	now := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+	secret, err := h.Auth.BeginLinking(ctx, userID, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := auth.DecodeTOTPSecret(secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.Auth.ConfirmLinking(ctx, userID, auth.TOTPCodeAt(raw, now), now); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func mustSession(t *testing.T, h *handlers.Handlers, userID uuid.UUID) string {
 	t.Helper()
 	s, err := h.Auth.Sessions.Create(context.Background(), userID)
@@ -416,7 +433,18 @@ func TestRolesPageAndTransferThroughRouter(t *testing.T) {
 		t.Fatal("unconfirmed transfer changed the owner")
 	}
 
+	// Confirmed, but a target without an authenticator is refused and nothing
+	// changes.
+	rec = postConfirmed(r, "/admin/roles/transfer", url.Values{"user_id": {mia.ID.String()}}, ownerToken, "password123")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "must link an authenticator app first") {
+		t.Fatalf("transfer to unenrolled target = %d", rec.Code)
+	}
+	if owner, err := h.Services.Users.GetByID(ctx, ownerID); err != nil || !owner.IsOwner {
+		t.Fatal("refused transfer changed the owner")
+	}
+
 	// Confirming with the password swaps owners in one step.
+	enrollAuthenticator(t, h, mia.ID)
 	rec = postConfirmed(r, "/admin/roles/transfer", url.Values{"user_id": {mia.ID.String()}}, ownerToken, "password123")
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/admin/users?msg=transferred" {
 		t.Fatalf("transfer = %d %q", rec.Code, rec.Header().Get("Location"))
@@ -559,6 +587,7 @@ func TestTransferLandsOnAPageTheOldOwnerMayOpen(t *testing.T) {
 			if _, err := h.Services.Roles.Update(ctx, ownerID, auth.RoleAdminID, auth.RoleAdmin, tc.perms); err != nil {
 				t.Fatal(err)
 			}
+			enrollAuthenticator(t, h, next.ID)
 			token := mustSession(t, h, ownerID)
 
 			rec := postConfirmed(r, "/admin/roles/transfer", url.Values{"user_id": {next.ID.String()}}, token, "password123")
