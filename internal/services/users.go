@@ -21,6 +21,10 @@ var (
 	ErrForbidden       = errors.New("you do not have permission to do that")
 )
 
+// hashPassword is the expensive step of ChangeOwnPassword. Tests replace it to
+// stall the change after verifying the current password.
+var hashPassword = auth.HashPassword
+
 type UsersService struct {
 	pool *pgxpool.Pool
 }
@@ -425,7 +429,8 @@ func (s *UsersService) ResetPassword(ctx context.Context, actorID, targetID uuid
 // every session of that user (including the caller's).
 func (s *UsersService) ChangeOwnPassword(ctx context.Context, id uuid.UUID, currentPassword, newPassword string) error {
 	var hash, username string
-	err := s.pool.QueryRow(ctx, `SELECT password_hash, username FROM users WHERE id = $1`, id).Scan(&hash, &username)
+	var epoch int
+	err := s.pool.QueryRow(ctx, `SELECT password_hash, username, device_epoch FROM users WHERE id = $1`, id).Scan(&hash, &username, &epoch)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrUserNotFound
@@ -435,7 +440,7 @@ func (s *UsersService) ChangeOwnPassword(ctx context.Context, id uuid.UUID, curr
 	if !auth.CheckPassword(currentPassword, hash) {
 		return ErrInvalidPassword
 	}
-	newHash, err := auth.HashPassword(newPassword)
+	newHash, err := hashPassword(newPassword)
 	if err != nil {
 		return err
 	}
@@ -446,10 +451,15 @@ func (s *UsersService) ChangeOwnPassword(ctx context.Context, id uuid.UUID, curr
 	}
 	defer tx.Rollback(ctx)
 
-	if _, err := tx.Exec(ctx, `
+	tag, err := tx.Exec(ctx, `
 		UPDATE users SET password_hash = $2, device_epoch = device_epoch + 1, updated_at = NOW()
-		WHERE id = $1`, id, newHash); err != nil {
+		WHERE id = $1 AND password_hash = $3 AND device_epoch = $4 AND NOT disabled`,
+		id, newHash, hash, epoch)
+	if err != nil {
 		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return ErrInvalidPassword
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE user_id = $1`, id); err != nil {
 		return err

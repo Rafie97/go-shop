@@ -221,6 +221,10 @@ details. Remove the mark when the feature lands.
   password `autocomplete="current-password"`. Pages: dashboard, inventory,
   promos, store map editor, recipes, users, roles, reviews, activity,
   authenticator, device preview.
+
+  A self-service password change checks the current password, then updates only
+  if the checked password hash, `device_epoch` and enabled state still match,
+  so a concurrent reset or disable wins and the stale change fails.
 - **Bitcoin payments (backend, plan 09 phase 1)**: `payments` table
   (`order_id` is NULL for the owner's test invoice; `payment_hash` UNIQUE;
   status `pending`, `paid` or `expired`) and `orders.paid_at` / `overpaid`
