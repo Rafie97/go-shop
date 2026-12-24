@@ -55,6 +55,7 @@
           go-shop-vm = pkgs.testers.runNixOSTest {
             name = "go-shop-vm";
             nodes.machine = { pkgs, ... }: {
+              imports = [ self.nixosModules.go-shop ];
               services.go-shop = {
                 enable = true;
                 domain = "shop.test";

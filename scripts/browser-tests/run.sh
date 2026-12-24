@@ -47,9 +47,10 @@ done
 node scripts/browser-tests/make-barcode-y4m.js 4006381333931 "$work/barcode.y4m"
 
 step "Building the Linux server"
+# The container user does not own the checkout, so git refuses to give version info.
 MSYS_NO_PATHCONV=1 docker run --rm -v "$here:/src:ro" -v "$work_win:/out" -v goshop-test-cache:/root/.cache/go-build \
 	-w /src -e CGO_ENABLED=0 golang:1.23 \
-	go build -ldflags "-s -w" -o /out/server ./cmd/server
+	go build -buildvcs=false -ldflags "-s -w" -o /out/server ./cmd/server
 
 step "Starting headless Chrome and the shop"
 # The app shares Chrome's network namespace, so Chrome reaches the shop on
