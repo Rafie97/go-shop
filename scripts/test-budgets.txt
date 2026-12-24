@@ -1,0 +1,5 @@
+# Tests allowed more than the 2-second limit, with their limit in seconds.
+# Each one waits on real time. Add a line only with a reason, and remove it
+# when the test stops waiting (docs/plans/11-tests.md, rule 4).
+TestKnownDeviceLoginSurvivesGuessFlood 15 login failure delays are real time
+TestProductionCostLoginUnknownUserTakesAsLongAsWrongPassword 5 two password checks at the real cost

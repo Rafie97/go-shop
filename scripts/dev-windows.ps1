@@ -12,7 +12,9 @@
 # - static/css and static/js are served straight from disk, so edits show up on
 #   a browser refresh without rebuilding.
 # - .templ changes need templ generate + go build: rerun the script (or the
-#   air watcher from `make dev` on machines that have it).
+#   air watcher from `make dev` on machines that have it). templ is run with
+#   `go run github.com/a-h/templ/cmd/templ` so it is always the version pinned
+#   in go.mod (no separate templ install).
 param(
     [switch]$NoBuild,
     [switch]$Stop
@@ -53,9 +55,6 @@ if (-not $go) {
     throw "Go not found. Install Go or place the portable toolchain at %LOCALAPPDATA%\go-toolchain\go."
 }
 
-# templ is installed to %USERPROFILE%\go\bin by `go install`.
-$templ = Join-Path $env:USERPROFILE 'go\bin\templ.exe'
-
 Write-Host "Starting Postgres via docker compose..."
 docker compose up -d db
 if ($LASTEXITCODE -ne 0) {
@@ -63,11 +62,10 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 if (-not $NoBuild) {
-    if (Test-Path $templ) {
-        Write-Host "Generating templ templates..."
-        & $templ generate
-    } else {
-        Write-Host "templ not found - assuming *_templ.go files are up to date."
+    Write-Host "Generating templ templates (templ version pinned in go.mod)..."
+    & $go run github.com/a-h/templ/cmd/templ generate
+    if ($LASTEXITCODE -ne 0) {
+        throw "templ generate failed."
     }
     Write-Host "Building bin\server.exe..."
     & $go build -o bin\server.exe ./cmd/server
@@ -81,13 +79,26 @@ if (Test-Path $pidFile) {
     $oldPid = Get-Content $pidFile
     Stop-Process -Id $oldPid -Force -ErrorAction SilentlyContinue
     Remove-Item $pidFile -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 500
+}
+
+# The server listens on :8080. If something else already holds the port, the
+# health check below would talk to that program instead, so stop early.
+$listener = Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($listener) {
+    $owner = Get-Process -Id $listener.OwningProcess -ErrorAction SilentlyContinue
+    $ownerName = if ($owner) { "$($owner.ProcessName) (pid $($owner.Id))" } else { "pid $($listener.OwningProcess)" }
+    throw "Port 8080 is already in use by $ownerName. Stop it (or the docker compose app service) and rerun."
 }
 
 # Development environment. Postgres comes from docker-compose.yml (goshop/goshop).
+# Clear variables the server no longer reads, plus production-only ones that
+# would change behaviour (https redirect, proxy trust, admin network filter).
+foreach ($name in 'ENV', 'SESSION_SECRET', 'DATA_DIR', 'PUBLIC_URL', 'TRUSTED_PROXIES', 'ADMIN_ALLOWED_NETWORKS') {
+    Remove-Item "Env:$name" -ErrorAction SilentlyContinue
+}
 $env:DATABASE_URL = 'postgres://goshop:goshop@localhost:5432/goshop?sslmode=disable'
-$env:ENV = 'development'
-$env:SESSION_SECRET = 'windows-dev-secret'
-$env:DATA_DIR = Join-Path $env:TEMP 'go-shop-data'
+$env:LISTEN_ADDR = ':8080'
 
 $outLog = Join-Path $env:TEMP 'goshop-server.out.log'
 $errLog = Join-Path $env:TEMP 'goshop-server.err.log'
@@ -115,5 +126,5 @@ Write-Host ""
 Write-Host "Preview:      http://localhost:8080/"
 Write-Host "Admin login:  http://localhost:8080/admin/login"
 Write-Host "Device frame: http://localhost:8080/admin/preview (after admin login)"
-Write-Host "Logs:         $errLog"
+Write-Host "Logs:         $errLog (the first-run setup code is printed here)"
 Write-Host "Stop with:    powershell -ExecutionPolicy Bypass -File scripts\dev-windows.ps1 -Stop"

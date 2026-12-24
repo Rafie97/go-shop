@@ -135,9 +135,77 @@ function setupMapGrid() {
 
 window.addEventListener('resize', fitMapGrid);
 
+// updatePaymentClocks rewrites the countdown text of every visible payment box
+// from the seconds left stored when it was rendered.
+function updatePaymentClocks() {
+  document.querySelectorAll('[data-payment-countdown]').forEach((box) => {
+    const clock = box.querySelector('[data-payment-clock]');
+    if (!clock) return;
+    let left = Number(box.dataset.paymentCountdown || '0');
+    if (!Number.isFinite(left)) left = 0;
+    if (left > 0) {
+      left -= 1;
+      box.dataset.paymentCountdown = String(left);
+    }
+    clock.textContent = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+  });
+}
+
+// markReceiptPaid sets paid=true on the browser's saved receipt so the
+// receipts list and a reload keep showing "Paid".
+function markReceiptPaid(orderID) {
+  if (typeof GOSHOP_KEYS === 'undefined' || !orderID) return;
+  try {
+    const receipts = JSON.parse(localStorage.getItem(GOSHOP_KEYS.receipts) || '[]');
+    if (!Array.isArray(receipts)) return;
+    let changed = false;
+    receipts.forEach((receipt) => {
+      if (receipt && receipt.id === orderID && !receipt.paid) {
+        receipt.paid = true;
+        changed = true;
+      }
+    });
+    if (changed) localStorage.setItem(GOSHOP_KEYS.receipts, JSON.stringify(receipts));
+  } catch (err) {
+    console.warn('go-shop: could not mark receipt paid', err);
+  }
+}
+
+document.body.addEventListener('htmx:afterSwap', (event) => {
+  const elt = event.detail && event.detail.elt;
+  if (!elt || typeof elt.querySelectorAll !== 'function') return;
+  const paid = elt.querySelectorAll('[data-receipt-paid]');
+  if (elt.matches && elt.matches('[data-receipt-paid]')) markReceiptPaid(elt.dataset.receiptPaid);
+  paid.forEach((node) => markReceiptPaid(node.dataset.receiptPaid));
+  updatePaymentClocks();
+});
+
 document.addEventListener('DOMContentLoaded', () => {
   applyGridVars();
   setupMapGrid();
+
+  // Shopper payment bits: copy the invoice, run the countdown, and mark a
+  // saved receipt paid when the payment partial says so.
+  document.addEventListener('click', (event) => {
+    const copy = event.target && event.target.closest && event.target.closest('[data-copy-text]');
+    if (!copy) return;
+    const text = copy.dataset.copyText || '';
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => showToast('Invoice copied', 'success'));
+    }
+  });
+  window.setInterval(updatePaymentClocks, 1000);
+  updatePaymentClocks();
+
+  // The reset-owner token travels in the URL fragment; copy it into the form
+  // so it never reaches the request log, then tidy the address bar.
+  const resetToken = document.getElementById('reset-token');
+  if (resetToken && window.location.hash.length > 1) {
+    resetToken.value = decodeURIComponent(window.location.hash.slice(1));
+    if (window.history && window.history.replaceState) {
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+  }
 });
 
 // HTMX event handlers

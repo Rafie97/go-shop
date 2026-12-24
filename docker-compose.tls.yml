@@ -1,0 +1,70 @@
+# Production TLS override for a store LAN (Linux Docker host, Docker Compose
+# 2.24.4 or newer for `!reset` and optional env files).
+#
+#   cp .env.example .env   # set SHOP_DOMAIN, ACME_EMAIL, the DNS token and
+#                          # POSTGRES_PASSWORD before the first start
+#   docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d --build
+#
+# Caddy terminates HTTPS on 80/443 with a certificate obtained through ACME
+# DNS-01 (no inbound internet access needed) and proxies to the app, which is
+# no longer published on the host. Caddy has a fixed address on the compose
+# network, and that address is the app's only trusted proxy, so the app sees
+# real client IPs from X-Forwarded-For. Verify that from a second device: the
+# app's request log must show that device's LAN address, not 172.30.0.10.
+services:
+  db:
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    ports: !reset []
+    networks:
+      shop:
+
+  app:
+    ports: !reset []
+    environment:
+      DATABASE_URL: "postgres://goshop:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/goshop?sslmode=disable"
+      PUBLIC_URL: "https://${SHOP_DOMAIN:?set SHOP_DOMAIN in .env}"
+      TRUSTED_PROXIES: "172.30.0.10/32"
+      ADMIN_ALLOWED_NETWORKS: "${ADMIN_ALLOWED_NETWORKS:-}"
+    networks:
+      shop:
+        ipv4_address: 172.30.0.20
+
+  caddy:
+    build:
+      context: ./docker/caddy
+      args:
+        CADDY_DNS_MODULE: "${CADDY_DNS_MODULE:-github.com/caddy-dns/cloudflare}"
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SHOP_DOMAIN: "${SHOP_DOMAIN:?set SHOP_DOMAIN in .env}"
+      ACME_EMAIL: "${ACME_EMAIL:?set ACME_EMAIL in .env}"
+      CF_API_TOKEN: "${CF_API_TOKEN:-}"
+    # Credentials for a DNS provider other than Cloudflare go here (one
+    # KEY=value per line); the file is optional and gitignored.
+    env_file:
+      - path: ./docker/caddy/caddy.env
+        required: false
+    volumes:
+      - ./docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      app:
+        condition: service_healthy
+    networks:
+      shop:
+        ipv4_address: 172.30.0.10
+
+networks:
+  shop:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+
+volumes:
+  caddy-data:
+  caddy-config:

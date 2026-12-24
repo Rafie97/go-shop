@@ -2,13 +2,18 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/rafa/go-shop/internal/auth"
 	"github.com/rafa/go-shop/internal/config"
 	"github.com/rafa/go-shop/internal/db"
 	"github.com/rafa/go-shop/internal/guestid"
@@ -34,6 +39,19 @@ func main() {
 	}
 
 	svc := services.New(pool)
+	promoted, err := svc.Setup.EnsureOwner(context.Background())
+	if err != nil {
+		log.Fatalf("Failed to check for an owner: %v", err)
+	}
+	if promoted != "" {
+		log.Printf("No owner yet: the oldest enabled admin, %q, is now the owner.", promoted)
+	}
+	if len(os.Args) > 1 && os.Args[1] == "reset-owner" {
+		if err := runResetOwner(cfg, pool); err != nil {
+			log.Fatalf("reset-owner: %v", err)
+		}
+		return
+	}
 	setupDone, err := svc.Setup.IsComplete(context.Background())
 	if err != nil {
 		log.Fatalf("Failed to check setup status: %v", err)
@@ -47,6 +65,10 @@ func main() {
 	if err != nil {
 		log.Fatalf("Failed to load guest cookie signing key: %v", err)
 	}
+	// Staff device cookies use a key derived from the same persisted secret
+	// with a different purpose, so neither cookie verifies as the other.
+	h.Auth.Devices = auth.NewDeviceCookies(guestKey, cfg.SecureCookies())
+	h.Auth.SetAppKey(guestKey)
 	r := router.New(h, guestid.New(guestKey, cfg.SecureCookies()))
 
 	// Prune expired sessions at startup and once a day after that.
@@ -55,6 +77,9 @@ func main() {
 	h.Auth.LoginGuard.StartJanitor(cleanupCtx, time.Minute)
 	h.PublicPosts.StartJanitor(cleanupCtx, time.Minute)
 	h.ReviewPosts.StartJanitor(cleanupCtx, time.Minute)
+	h.OrderPosts.StartJanitor(cleanupCtx, time.Minute)
+	// Check pending Lightning invoices in the background until shutdown.
+	go svc.Payments.StartPoller(cleanupCtx)
 	go func() {
 		prune := func() {
 			if err := h.Auth.Sessions.Cleanup(cleanupCtx); err != nil && cleanupCtx.Err() == nil {
@@ -104,4 +129,33 @@ func main() {
 	}
 
 	log.Println("Server stopped")
+}
+
+// runResetOwner prints a one-time link that lets the owner set a new password
+// and link a new authenticator app (for a lost phone or forgotten password).
+func runResetOwner(cfg *config.Config, pool *pgxpool.Pool) error {
+	key, err := guestid.LoadOrCreate(context.Background(), pool)
+	if err != nil {
+		return err
+	}
+	a := auth.New(pool, cfg.SessionExpiry)
+	a.SetAppKey(key)
+	token, username, expiresAt, err := a.CreateOwnerReset(context.Background(), time.Now())
+	if err != nil {
+		return err
+	}
+	fmt.Printf("One-time reset link for the owner %q (expires %s):\n%s/reset-owner#%s\n",
+		username, expiresAt.UTC().Format(time.RFC3339), resetOwnerLinkBase(cfg), token)
+	return nil
+}
+
+func resetOwnerLinkBase(cfg *config.Config) string {
+	if base := cfg.PublicURLString(); base != "" {
+		return strings.TrimRight(base, "/")
+	}
+	port := "8080"
+	if _, p, err := net.SplitHostPort(cfg.ListenAddr); err == nil && p != "" {
+		port = p
+	}
+	return "http://localhost:" + port
 }

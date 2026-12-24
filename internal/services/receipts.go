@@ -2,7 +2,6 @@ package services
 
 import (
 	"errors"
-	"math"
 	"time"
 
 	"github.com/google/uuid"
@@ -11,14 +10,12 @@ import (
 
 var ErrEmptyCart = errors.New("cart is empty")
 
-// ReceiptsService builds receipt snapshots for guest checkouts. Nothing is
-// stored server-side: the browser keeps the receipt in localStorage.
-type ReceiptsService struct {
-	taxRate float64
-}
+// ReceiptsService prices guest checkouts into receipt snapshots. OrdersService
+// stores them; the browser keeps its own copy in localStorage.
+type ReceiptsService struct{}
 
 func NewReceiptsService() *ReceiptsService {
-	return &ReceiptsService{taxRate: TaxRate}
+	return &ReceiptsService{}
 }
 
 type ReceiptLine struct {
@@ -29,14 +26,17 @@ type ReceiptLine struct {
 	PriceAtPurchase float64   `json:"price_at_purchase"`
 }
 
+// Receipt is the shopper's copy of an order. ID is the order ID. OrderNumber is
+// 0 until OrdersService stores it (and on receipts from before orders existed).
 type Receipt struct {
-	ID        uuid.UUID     `json:"id"`
-	Amount    float64       `json:"amount"`
-	Subtotal  float64       `json:"subtotal"`
-	Tax       float64       `json:"tax"`
-	ItemCount int           `json:"item_count"`
-	CreatedAt time.Time     `json:"created_at"`
-	Lines     []ReceiptLine `json:"lines,omitempty"`
+	ID          uuid.UUID     `json:"id"`
+	OrderNumber int64         `json:"order_number,omitempty"`
+	Amount      float64       `json:"amount"`
+	Subtotal    float64       `json:"subtotal"`
+	Tax         float64       `json:"tax"`
+	ItemCount   int           `json:"item_count"`
+	CreatedAt   time.Time     `json:"created_at"`
+	Lines       []ReceiptLine `json:"lines,omitempty"`
 }
 
 // Checkout prices the browser-local cart at current catalog prices and returns
@@ -52,6 +52,7 @@ func (s *ReceiptsService) Checkout(items []models.Item, lines []CartLine) (*Rece
 		ID:        uuid.New(),
 		CreatedAt: time.Now().UTC(),
 	}
+	var subtotalCents int64
 	for _, line := range lines {
 		item, ok := byID[line.ItemID]
 		if !ok || line.Quantity < 1 {
@@ -64,14 +65,16 @@ func (s *ReceiptsService) Checkout(items []models.Item, lines []CartLine) (*Rece
 			Quantity:        line.Quantity,
 			PriceAtPurchase: item.Price,
 		})
-		receipt.Subtotal += item.Price * float64(line.Quantity)
+		subtotalCents += priceCents(item.Price) * int64(line.Quantity)
 		receipt.ItemCount += line.Quantity
 	}
 	if len(receipt.Lines) == 0 {
 		return nil, ErrEmptyCart
 	}
 
-	receipt.Amount = math.Round(receipt.Subtotal*(1+s.taxRate)*100) / 100
-	receipt.Tax = receipt.Amount - receipt.Subtotal
+	totalCents := totalCentsWithTax(subtotalCents)
+	receipt.Subtotal = float64(subtotalCents) / 100
+	receipt.Amount = float64(totalCents) / 100
+	receipt.Tax = float64(totalCents-subtotalCents) / 100
 	return receipt, nil
 }

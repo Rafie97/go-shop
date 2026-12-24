@@ -64,12 +64,9 @@ templ Badge(label, badgeType string) {
 }
 
 templ RoleBadge(role string) {
-	switch role {
-		case "admin":
-			@Badge("Admin", "danger")
-		case "manager":
-			@Badge("Manager", "warning")
-		default:
-			@Badge("User", "info")
+	if role == "" {
+		@Badge("No role", "warning")
+	} else {
+		@Badge(role, "info")
 	}
 }

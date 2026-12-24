@@ -1,45 +1,65 @@
 package admin
 
 import (
-	"github.com/rafa/go-shop/templates/layouts"
-	"github.com/rafa/go-shop/templates/components"
-	"github.com/rafa/go-shop/internal/models"
 	"time"
+
+	"github.com/google/uuid"
+	"github.com/rafa/go-shop/internal/models"
+	"github.com/rafa/go-shop/templates/components"
+	"github.com/rafa/go-shop/templates/layouts"
 )
 
-templ Users(users []models.User, message string, currentUser *layouts.AdminUser) {
+type UsersPageData struct {
+	Rows            []UserRowData
+	Message         string
+	AssignableRoles []models.Role
+	CurrentUserID   uuid.UUID
+}
+
+type UserRowData struct {
+	User            models.User
+	CanManage       bool
+	AssignableRoles []models.Role
+	IsCurrent       bool
+}
+
+templ Users(data UsersPageData, currentUser *layouts.AdminUser) {
 	@layouts.Admin("Users", "users", currentUser) {
-		@UsersContent(users, message)
+		@UsersContent(data)
 	}
 }
 
-templ UsersContent(users []models.User, message string) {
+templ UsersContent(data UsersPageData) {
 	<div class="users-page">
 		<div class="users-header">
-			<h2>User Management</h2>
+			<h2>Staff</h2>
 		</div>
 
-		if message != "" {
-			<p class="text-muted">{ message }</p>
+		if data.Message != "" {
+			<p class="text-muted">{ data.Message }</p>
 		}
 
-		@components.Card() {
-			@components.CardHeader("Add staff account")
-			@components.CardBody() {
-				<form action="/admin/users" method="POST" class="users-create-form">
-					@components.Input("username", "Username", "text", true)
-					@components.Input("name", "Display Name", "text", true)
-					@components.Input("email", "Email (optional)", "email", false)
-					@components.InputAutocomplete("password", "Temporary Password", "password", "new-password", true)
-					<div class="form-group">
-						<label for="role" class="form-label">Role</label>
-						<select id="role" name="role" class="form-select">
-							<option value="manager" selected>Manager</option>
-							<option value="admin">Admin</option>
-						</select>
-					</div>
-					@components.Button("Create staff", "primary")
-				</form>
+		if len(data.AssignableRoles) > 0 {
+			@components.Card() {
+				@components.CardHeader("Add staff account")
+				@components.CardBody() {
+					<form action="/admin/users" method="POST" class="users-create-form">
+						@components.Input("username", "Username", "text", true)
+						@components.Input("name", "Display Name", "text", true)
+						@components.Input("email", "Email (optional)", "email", false)
+						@components.InputAutocomplete("password", "Temporary Password", "password", "new-password", true)
+						<div class="form-group">
+							<label for="role_id" class="form-label">Role</label>
+							<select id="role_id" name="role_id" class="form-select" required>
+								<option value="" selected disabled>Choose a role</option>
+								for _, role := range data.AssignableRoles {
+									<option value={ role.ID.String() }>{ role.Name }</option>
+								}
+							</select>
+						</div>
+						@components.Button("Create staff", "primary")
+					</form>
+				}
 			}
 		}
 
@@ -56,80 +76,81 @@ templ UsersContent(users []models.User, message string) {
 				</tr>
 			</thead>
 			<tbody id="users-tbody">
-				for _, user := range users {
-					@UserRow(user)
+				for _, row := range data.Rows {
+					@UserRow(row)
 				}
 			</tbody>
 		}
 	</div>
 }
 
-templ UserRow(user models.User) {
-	<tr id={ "user-" + user.ID.String() }>
-		<td>{ user.Name }</td>
-		<td>{ "@" + user.Username }</td>
+templ UserRow(data UserRowData) {
+	<tr id={ "user-" + data.User.ID.String() }>
 		<td>
-			if user.Email != "" {
-				{ user.Email }
+			{ data.User.Name }
+			if data.IsCurrent {
+				<span class="text-muted">(you)</span>
+			}
+		</td>
+		<td>{ "@" + data.User.Username }</td>
+		<td>
+			if data.User.Email != "" {
+				{ data.User.Email }
 			} else {
 				<span class="text-muted">-</span>
 			}
 		</td>
 		<td>
-			@components.RoleBadge(user.Role)
+			if data.User.IsOwner {
+				@components.Badge("Owner", "danger")
+			} else if data.User.RoleName != "" {
+				@components.Badge(data.User.RoleName, "info")
+			} else {
+				@components.Badge("No role", "warning")
+			}
 		</td>
 		<td>
-			if user.Disabled {
+			if data.User.Disabled {
 				@components.Badge("DISABLED", "danger")
 			} else {
 				@components.Badge("ACTIVE", "promo")
 			}
 		</td>
-		<td>{ formatDate(user.CreatedAt) }</td>
+		<td>{ formatDate(data.User.CreatedAt) }</td>
 		<td class="cell-actions">
-			<div class="user-actions">
-				<div class="role-buttons">
-				<button
-					class={ "role-btn", templ.KV("active", user.Role == "user") }
-					hx-patch={ "/admin/users/" + user.ID.String() + "/role?role=user" }
-					hx-target={ "#user-" + user.ID.String() }
-					hx-swap="outerHTML"
-				>
-					User
-				</button>
-				<button
-					class={ "role-btn", templ.KV("active", user.Role == "manager") }
-					hx-patch={ "/admin/users/" + user.ID.String() + "/role?role=manager" }
-					hx-target={ "#user-" + user.ID.String() }
-					hx-swap="outerHTML"
-				>
-					Manager
-				</button>
-				<button
-					class={ "role-btn", templ.KV("active", user.Role == "admin") }
-					hx-patch={ "/admin/users/" + user.ID.String() + "/role?role=admin" }
-					hx-target={ "#user-" + user.ID.String() }
-					hx-swap="outerHTML"
-				>
-					Admin
-				</button>
+			if data.CanManage {
+				<div class="user-actions">
+					<div class="role-buttons">
+						for _, role := range data.AssignableRoles {
+							<button
+								class={ "role-btn", templ.KV("active", data.User.RoleID == role.ID) }
+								hx-patch={ "/admin/users/" + data.User.ID.String() + "/role?role_id=" + role.ID.String() }
+								hx-target={ "#user-" + data.User.ID.String() }
+								hx-swap="outerHTML"
+							>
+								{ role.Name }
+							</button>
+						}
+					</div>
+
+					<form action={ templ.SafeURL("/admin/users/" + data.User.ID.String() + "/password") } method="POST" class="staff-inline-form">
+						<input type="password" name="password" class="form-input" placeholder="New password" autocomplete="new-password" minlength="8" required/>
+						<button class="btn btn-ghost btn-sm" type="submit">Reset password</button>
+					</form>
+
+					if data.User.Disabled {
+						<form action={ templ.SafeURL("/admin/users/" + data.User.ID.String() + "/enable") } method="POST">
+							<button class="btn btn-secondary btn-sm" type="submit">Enable</button>
+						</form>
+					} else {
+						<form action={ templ.SafeURL("/admin/users/" + data.User.ID.String() + "/disable") } method="POST">
+							<button class="btn btn-ghost btn-sm btn-danger" type="submit">Disable</button>
+						</form>
+					}
 				</div>
-
-				<form action={ templ.SafeURL("/admin/users/" + user.ID.String() + "/password") } method="POST" class="staff-inline-form">
-					<input type="password" name="password" class="form-input" placeholder="New password" autocomplete="new-password" minlength="8" required/>
-					<button class="btn btn-ghost btn-sm" type="submit">Reset password</button>
-				</form>
-
-				if user.Disabled {
-					<form action={ templ.SafeURL("/admin/users/" + user.ID.String() + "/enable") } method="POST">
-						<button class="btn btn-secondary btn-sm" type="submit">Enable</button>
-					</form>
-				} else {
-					<form action={ templ.SafeURL("/admin/users/" + user.ID.String() + "/disable") } method="POST">
-						<button class="btn btn-ghost btn-sm btn-danger" type="submit">Disable</button>
-					</form>
-				}
-			</div>
+			} else {
+				<span class="text-muted">-</span>
+			}
 		</td>
 	</tr>
 }

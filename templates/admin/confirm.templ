@@ -1,0 +1,45 @@
+package admin
+
+import (
+	"github.com/rafa/go-shop/templates/components"
+	"github.com/rafa/go-shop/templates/layouts"
+)
+
+// ConfirmField is one hidden form value carried through the confirmation step.
+type ConfirmField struct {
+	Name  string
+	Value string
+}
+
+// ConfirmPage is the shared "confirm it's you" step for sensitive actions.
+// It posts back to the action URL with the original form fields plus the
+// user's password and (when one is linked) an authenticator or recovery code.
+templ ConfirmPage(label, action string, fields []ConfirmField, needCode bool, errorMsg string, user *layouts.AdminUser) {
+	@layouts.Admin("Confirm it's you", "", user) {
+		<div class="users-page">
+			@components.Card() {
+				@components.CardHeader("Confirm it's you")
+				@components.CardBody() {
+					if errorMsg != "" {
+						@components.Toast(errorMsg, "error")
+					}
+					<p>To continue with <strong>{ label }</strong>, confirm your password and enter the code from your authenticator app.</p>
+					if !needCode {
+						<p class="text-muted">You have not linked an authenticator app yet, so only your password is needed.</p>
+					}
+					<form action={ templ.SafeURL(action) } method="POST" class="users-create-form" data-confirm-form="">
+						for _, field := range fields {
+							<input type="hidden" name={ field.Name } value={ field.Value }/>
+						}
+						<input type="hidden" name="reauth" value="yes"/>
+						@components.InputAutocomplete("confirm_password", "Your password", "password", "current-password", true)
+						if needCode {
+							@components.InputAutocomplete("confirm_code", "Authenticator or recovery code", "text", "one-time-code", true)
+						}
+						@components.Button("Confirm", "primary")
+					</form>
+				}
+			}
+		</div>
+	}
+}

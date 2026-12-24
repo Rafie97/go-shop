@@ -35,26 +35,44 @@ templ RecipesContent(recipes []RecipeWithIngredients, items []models.Item) {
 
 		<div class="recipes-layout">
 			<div class="recipes-grid" id="recipes-grid">
-				if len(recipes) == 0 {
-					@components.EmptyState("No recipes yet", "📖") {
-						<p>Create your first recipe to get started</p>
-					}
-				} else {
-					for _, r := range recipes {
-						@RecipeCard(r)
-					}
-				}
+				@RecipeGrid(recipes)
 			</div>
 
-			<aside id="recipe-panel" class="recipe-panel">
-				<div class="recipe-panel-placeholder">
-					<p>Select a recipe to edit or create a new one</p>
-				</div>
-			</aside>
+			@RecipePanel(false)
 		</div>
 
 		<script src="/static/js/recipes.js"></script>
 	</div>
+}
+
+// RecipePanel is the empty editor panel. With oob it replaces the panel
+// out of band after a save, so a submitted "New Recipe" form cannot be sent
+// twice.
+templ RecipePanel(oob bool) {
+	<aside
+		id="recipe-panel"
+		class="recipe-panel"
+		if oob {
+			hx-swap-oob="true"
+		}
+	>
+		<div class="recipe-panel-placeholder">
+			<p>Select a recipe to edit or create a new one</p>
+		</div>
+	</aside>
+}
+
+// RecipeGrid is the list of recipe cards (the target of the editor form).
+templ RecipeGrid(recipes []RecipeWithIngredients) {
+	if len(recipes) == 0 {
+		@components.EmptyState("No recipes yet", "📖") {
+			<p>Create your first recipe to get started</p>
+		}
+	} else {
+		for _, r := range recipes {
+			@RecipeCard(r)
+		}
+	}
 }
 
 templ RecipeCard(r RecipeWithIngredients) {
@@ -124,10 +142,15 @@ templ RecipeForm(recipe *RecipeWithIngredients, allItems []models.Item) {
 				<div class="ingredients-search">
 					<input
 						type="search"
+						name="q"
+						data-recipe-search
+						aria-label="Search items to add"
 						placeholder="Search items to add..."
+						autocomplete="off"
 						hx-get="/admin/recipes/search-items"
 						hx-target="#item-results"
-						hx-trigger="input changed delay:300ms"
+						hx-trigger="input changed delay:300ms, search"
+						hx-include="#selected-ingredients"
 					/>
 				</div>
 				<div id="item-results" class="item-results"></div>
@@ -177,6 +200,10 @@ templ ItemSearchResult(item models.Item, alreadyAdded bool) {
 			<span class="added-label">Added</span>
 		}
 	</div>
+}
+
+templ ItemSearchEmpty() {
+	<p class="text-muted">No matching items.</p>
 }
 
 func nullStringItem(item *models.Item) string {

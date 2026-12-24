@@ -23,6 +23,11 @@ type Config struct {
 	// TrustedProxies are the addresses whose X-Forwarded-* headers are believed.
 	TrustedProxies []netip.Prefix
 
+	// AdminAllowedNetworks, when non-empty, restricts /admin and /setup to
+	// client IPs inside these prefixes (everyone else gets 404). Empty means
+	// no restriction.
+	AdminAllowedNetworks []netip.Prefix
+
 	// RateLimits holds the per-minute budgets for unauthenticated POST routes.
 	RateLimits RateLimits
 }
@@ -33,6 +38,8 @@ type RateLimits struct {
 	PublicPostPerIP    int
 	ReviewPerGuest     int
 	ReviewPerIP        int
+	OrderPerGuest      int
+	OrderPerIP         int
 }
 
 // DefaultRateLimits returns the built-in budgets before env overrides.
@@ -42,6 +49,8 @@ func DefaultRateLimits() RateLimits {
 		PublicPostPerIP:    1200,
 		ReviewPerGuest:     10,
 		ReviewPerIP:        30,
+		OrderPerGuest:      5,
+		OrderPerIP:         10,
 	}
 }
 
@@ -68,6 +77,12 @@ func Load() (*Config, error) {
 	}
 	cfg.TrustedProxies = proxies
 
+	adminNets, err := parseTrustedProxies(os.Getenv("ADMIN_ALLOWED_NETWORKS"))
+	if err != nil {
+		return nil, fmt.Errorf("ADMIN_ALLOWED_NETWORKS: %w", err)
+	}
+	cfg.AdminAllowedNetworks = adminNets
+
 	if cfg.PublicURL != nil && strings.EqualFold(cfg.PublicURL.Scheme, "https") && len(cfg.TrustedProxies) == 0 {
 		return nil, fmt.Errorf("PUBLIC_URL is https but TRUSTED_PROXIES is empty: set TRUSTED_PROXIES to the reverse proxy address(es) or every request will redirect in a loop")
 	}
@@ -80,6 +95,8 @@ func Load() (*Config, error) {
 		{"RATE_LIMIT_PUBLIC_IP", &cfg.RateLimits.PublicPostPerIP},
 		{"RATE_LIMIT_REVIEW_GUEST", &cfg.RateLimits.ReviewPerGuest},
 		{"RATE_LIMIT_REVIEW_IP", &cfg.RateLimits.ReviewPerIP},
+		{"RATE_LIMIT_ORDER_GUEST", &cfg.RateLimits.OrderPerGuest},
+		{"RATE_LIMIT_ORDER_IP", &cfg.RateLimits.OrderPerIP},
 	}
 	for _, limit := range limits {
 		value, err := getEnvPositiveInt(limit.key, *limit.target)
@@ -125,6 +142,8 @@ func parsePublicURL(raw string) (*url.URL, error) {
 	return u, nil
 }
 
+// parseTrustedProxies parses a comma-separated list of IPs and CIDRs (used for
+// TRUSTED_PROXIES and ADMIN_ALLOWED_NETWORKS).
 func parseTrustedProxies(raw string) ([]netip.Prefix, error) {
 	var out []netip.Prefix
 	for _, part := range strings.Split(raw, ",") {
@@ -147,6 +166,24 @@ func parseTrustedProxies(raw string) ([]netip.Prefix, error) {
 		out = append(out, netip.PrefixFrom(ip, ip.BitLen()))
 	}
 	return out, nil
+}
+
+// AdminAllowed reports whether a client IP may reach /admin and /setup.
+// With no ADMIN_ALLOWED_NETWORKS configured every client is allowed.
+func (c *Config) AdminAllowed(ip netip.Addr) bool {
+	if len(c.AdminAllowedNetworks) == 0 {
+		return true
+	}
+	if !ip.IsValid() {
+		return false
+	}
+	ip = ip.Unmap()
+	for _, prefix := range c.AdminAllowedNetworks {
+		if prefix.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 // SecureCookies reports whether session cookies should carry the Secure flag:

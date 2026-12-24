@@ -1719,6 +1719,13 @@ img {
   font-size: var(--text-sm);
 }
 
+.receipt-unpaid {
+  padding: var(--space-3);
+  border: 1px solid var(--warning);
+  border-radius: var(--radius);
+  font-weight: 600;
+}
+
 .receipt-count {
   color: var(--text-muted);
   font-size: var(--text-sm);
@@ -1877,4 +1884,32 @@ img {
 .connect-hint {
   color: var(--text-muted);
   font-size: var(--text-sm);
+}
+
+/* Bitcoin payment box on receipts */
+.receipt-paid {
+  color: var(--success);
+  font-weight: 700;
+}
+
+.bitcoin-pay {
+  margin-top: var(--space-4);
+}
+
+.payment-box {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: center;
+  text-align: center;
+}
+
+.payment-amounts {
+  display: flex;
+  gap: var(--space-3);
+  align-items: baseline;
+  font-size: var(--text-lg);
+}
+
+.payment-countdown {
+  margin: 0;
 }

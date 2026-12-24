@@ -1,6 +1,7 @@
 package config
 
 import (
+	"net/netip"
 	"testing"
 )
 
@@ -67,11 +68,13 @@ func TestRateLimitDefaultsAndOverrides(t *testing.T) {
 
 	t.Setenv("RATE_LIMIT_PUBLIC_IP", "50")
 	t.Setenv("RATE_LIMIT_REVIEW_IP", "12")
+	t.Setenv("RATE_LIMIT_ORDER_IP", "40")
 	cfg, err = Load()
 	if err != nil {
 		t.Fatalf("Load error with overrides: %v", err)
 	}
-	if cfg.RateLimits.PublicPostPerIP != 50 || cfg.RateLimits.ReviewPerIP != 12 {
+	if cfg.RateLimits.PublicPostPerIP != 50 || cfg.RateLimits.ReviewPerIP != 12 ||
+		cfg.RateLimits.OrderPerGuest != 5 || cfg.RateLimits.OrderPerIP != 40 {
 		t.Fatalf("overrides not applied: %+v", cfg.RateLimits)
 	}
 	if cfg.RateLimits.PublicPostPerGuest != 240 || cfg.RateLimits.ReviewPerGuest != 10 {
@@ -138,5 +141,44 @@ func TestHTTPSPublicURLRequiresTrustedProxy(t *testing.T) {
 	t.Setenv("TRUSTED_PROXIES", "")
 	if _, err := Load(); err != nil {
 		t.Fatalf("plain-http PUBLIC_URL should not require a trusted proxy: %v", err)
+	}
+}
+
+func TestAdminAllowedNetworks(t *testing.T) {
+	t.Setenv("PUBLIC_URL", "")
+	t.Setenv("TRUSTED_PROXIES", "")
+	t.Setenv("ADMIN_ALLOWED_NETWORKS", "")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.AdminAllowed(netip.MustParseAddr("203.0.113.9")) || !cfg.AdminAllowed(netip.Addr{}) {
+		t.Fatal("empty ADMIN_ALLOWED_NETWORKS must allow every client")
+	}
+
+	t.Setenv("ADMIN_ALLOWED_NETWORKS", "10.0.10.0/24, 192.168.1.5, fd00:10::/64")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	allowed := []string{"10.0.10.7", "192.168.1.5", "::ffff:10.0.10.200", "fd00:10::abcd"}
+	denied := []string{"10.0.11.1", "192.168.1.6", "fd00:11::1"}
+	for _, raw := range allowed {
+		if !cfg.AdminAllowed(netip.MustParseAddr(raw)) {
+			t.Fatalf("%s should be allowed", raw)
+		}
+	}
+	for _, raw := range denied {
+		if cfg.AdminAllowed(netip.MustParseAddr(raw)) {
+			t.Fatalf("%s should be denied", raw)
+		}
+	}
+	if cfg.AdminAllowed(netip.Addr{}) {
+		t.Fatal("an unknown client IP must be denied when a restriction is set")
+	}
+
+	t.Setenv("ADMIN_ALLOWED_NETWORKS", "10.0.0.0/33")
+	if _, err := Load(); err == nil {
+		t.Fatal("invalid ADMIN_ALLOWED_NETWORKS should be rejected")
 	}
 }

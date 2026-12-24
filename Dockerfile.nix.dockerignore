@@ -1,5 +1,6 @@
 bin/
 tmp/
 .git/
+.env
 result
-*_templ.go
+templates/**/*_templ.go

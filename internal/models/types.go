@@ -26,11 +26,32 @@ type User struct {
 	Username     string    `json:"username"`
 	Email        string    `json:"email,omitempty"`
 	Name         string    `json:"name"`
-	Role         string    `json:"role"`
+	RoleID       uuid.UUID `json:"role_id,omitempty"`
+	RoleName     string    `json:"role_name"`
+	IsOwner      bool      `json:"is_owner"`
 	Disabled     bool      `json:"disabled"`
 	PasswordHash string    `json:"-"`
 	CreatedAt    time.Time `json:"created_at"`
 	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+type Role struct {
+	ID          uuid.UUID `json:"id"`
+	Name        string    `json:"name"`
+	Permissions []string  `json:"permissions"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+type ActivityEntry struct {
+	ID            uuid.UUID `json:"id"`
+	ActorID       uuid.UUID `json:"actor_id,omitempty"`
+	ActorUsername string    `json:"actor_username"`
+	Action        string    `json:"action"`
+	Target        string    `json:"target"`
+	OldValue      string    `json:"old_value"`
+	NewValue      string    `json:"new_value"`
+	CreatedAt     time.Time `json:"created_at"`
 }
 
 type Session struct {
@@ -40,10 +61,12 @@ type Session struct {
 	ExpiresAt time.Time `json:"expires_at"`
 	CreatedAt time.Time `json:"created_at"`
 	// Joined user data
-	Username string `json:"username,omitempty"`
-	Email    string `json:"email,omitempty"`
-	Name     string `json:"name,omitempty"`
-	Role     string `json:"role,omitempty"`
+	Username    string   `json:"username,omitempty"`
+	Email       string   `json:"email,omitempty"`
+	Name        string   `json:"name,omitempty"`
+	RoleName    string   `json:"role_name,omitempty"`
+	Permissions []string `json:"permissions,omitempty"`
+	IsOwner     bool     `json:"is_owner,omitempty"`
 }
 
 type CartItem struct {
@@ -127,12 +150,12 @@ type MapData struct {
 }
 
 type Device struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Width       int    `json:"width"`
-	Height      int    `json:"height"`
-	HasNotch    bool   `json:"has_notch"`
-	HasHomeBar  bool   `json:"has_home_bar"`
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Width      int    `json:"width"`
+	Height     int    `json:"height"`
+	HasNotch   bool   `json:"has_notch"`
+	HasHomeBar bool   `json:"has_home_bar"`
 }
 
 var PreviewDevices = []Device{

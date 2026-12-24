@@ -18,6 +18,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/rafa/go-shop/internal/keys"
 	"github.com/rafa/go-shop/internal/reqinfo"
 )
 
@@ -97,8 +98,10 @@ type Signer struct {
 	secure bool
 }
 
+// New returns a signer whose key is derived from the persisted app key with
+// the guest-cookie purpose (the staff device cookie uses another purpose).
 func New(key []byte, secure bool) *Signer {
-	return &Signer{key: key, secure: secure}
+	return &Signer{key: keys.DeriveKey(key, keys.PurposeGuestCookie), secure: secure}
 }
 
 // NewID returns a fresh random guest ID.

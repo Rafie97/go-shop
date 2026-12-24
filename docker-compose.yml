@@ -1,3 +1,9 @@
+# Development stack: PostgreSQL + the app over plain HTTP on :8080.
+#
+# Production on a store LAN adds TLS with the override:
+#   cp .env.example .env   # then edit it
+#   docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d --build
+# See docs/DEPLOYMENT.md.
 services:
   db:
     image: postgres:16-alpine
@@ -6,8 +12,11 @@ services:
       POSTGRES_DB: goshop
       POSTGRES_USER: goshop
       POSTGRES_PASSWORD: goshop
+    # Development convenience only (go run / tests from the host). Bound to
+    # localhost so the dev password is never reachable from the LAN; the TLS
+    # override removes the host port entirely.
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
@@ -25,9 +34,6 @@ services:
     environment:
       LISTEN_ADDR: ":8080"
       DATABASE_URL: "postgres://goshop:goshop@db:5432/goshop?sslmode=disable"
-      ENV: "development"
-      SESSION_SECRET: "docker-dev-secret-change-in-prod"
-      DATA_DIR: "/var/lib/go-shop"
     depends_on:
       db:
         condition: service_healthy

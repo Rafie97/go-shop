@@ -1,0 +1,113 @@
+package admin
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/rafa/go-shop/internal/services"
+	"github.com/rafa/go-shop/templates/components"
+	"github.com/rafa/go-shop/templates/layouts"
+)
+
+func nowUTC() time.Time { return time.Now().UTC() }
+
+// BitcoinPageData is what the bitcoin page shows.
+type BitcoinPageData struct {
+	Settings    *services.BitcoinSettings
+	ChangedText string
+	Test        *services.Payment
+	TestQR      string
+	HasAuth     bool
+	IsOwner     bool
+	Message     string
+	ErrorMsg    string
+}
+
+templ BitcoinPage(data BitcoinPageData, user *layouts.AdminUser) {
+	@layouts.Admin("Bitcoin", "bitcoin", user) {
+		<div class="users-page">
+			if data.Message != "" {
+				<p class="text-muted" role="status">{ data.Message }</p>
+			}
+			if data.ErrorMsg != "" {
+				@components.Toast(data.ErrorMsg, "error")
+			}
+			if data.Settings.ChangedRecently(nowUTC()) {
+				<div class="bitcoin-banner" role="alert">
+					<strong>Bitcoin address changed</strong> on { data.ChangedText }. Check with the owner that this was expected.
+				</div>
+			}
+			@components.Card() {
+				@components.CardHeader("Lightning address")
+				@components.CardBody() {
+					if data.Settings.Address != "" {
+						<p>Saved address: <code>{ data.Settings.Address }</code></p>
+					} else {
+						<p class="text-muted">No Lightning address saved yet. Shoppers pay at the till.</p>
+					}
+					if data.Settings.Verified && data.Settings.Enabled {
+						<p><strong>Bitcoin is on.</strong> Shoppers see "Pay with bitcoin" on their receipts.</p>
+					} else if data.Settings.Verified {
+						<p><strong>Bitcoin is off.</strong> The address passed its test; only the owner can turn bitcoin on again.</p>
+					} else if data.Settings.Address != "" {
+						<p class="text-muted">The address has not passed its test payment yet.</p>
+					}
+					if data.IsOwner && !data.HasAuth {
+						<p class="text-muted">Link an <a href="/admin/authenticator">authenticator app</a> before setting the address. Changing it needs a code from the app.</p>
+					}
+					if data.IsOwner && data.HasAuth {
+						<form action="/admin/bitcoin/address" method="POST" class="users-create-form">
+							@components.InputWithValue("address", "Lightning address", "text", data.Settings.Address, true)
+							@components.Button("Save address", "primary")
+						</form>
+					}
+					if data.Settings.Enabled && data.IsOwner {
+						<form action="/admin/bitcoin/on" method="POST">
+							<button class="btn btn-secondary" type="submit">Turn bitcoin on again</button>
+						</form>
+					}
+					if data.Settings.Address != "" {
+						<form action="/admin/bitcoin/off" method="POST">
+							<button class="btn btn-ghost btn-danger" type="submit">Turn bitcoin off now</button>
+						</form>
+					}
+				}
+			}
+			if data.IsOwner && data.Settings.Address != "" && !(data.Settings.Verified && data.Settings.Enabled) {
+				@components.Card() {
+					@components.CardHeader("Test payment")
+					@components.CardBody() {
+						<p>Send a 1,000 sat test invoice to this address from another wallet, then confirm that the money arrived. Only then does "Pay with bitcoin" appear to shoppers.</p>
+						if data.Test == nil || data.Test.Status != services.PaymentPending {
+							<form action="/admin/bitcoin/test" method="POST">
+								<button class="btn btn-primary" type="submit">Get a test invoice</button>
+							</form>
+						}
+						if data.Test != nil {
+							if data.Test.Status == services.PaymentPending {
+								if data.TestQR != "" {
+									<div class="qr-container">
+										<img src={ data.TestQR } alt="Test invoice QR code" class="qr-code"/>
+									</div>
+								}
+								<p class="authenticator-secret">Invoice: <code>{ data.Test.Invoice }</code></p>
+								<form action="/admin/bitcoin/test-paid" method="POST">
+									<input type="hidden" name="payment_id" value={ data.Test.ID.String() }/>
+									<button class="btn btn-primary" type="submit">The test payment arrived</button>
+								</form>
+							} else if data.Test.Status == services.PaymentPaid {
+								<p>The wallet confirmed the test payment of { fmt.Sprintf("%d sats", data.Test.AmountSat) }.</p>
+								<form action="/admin/bitcoin/test-paid" method="POST">
+									<input type="hidden" name="payment_id" value={ data.Test.ID.String() }/>
+									<button class="btn btn-primary" type="submit">Confirm the money arrived</button>
+								</form>
+							} else {
+								<p class="text-muted">The last test invoice expired. Get a new one.</p>
+							}
+						}
+					}
+				}
+			}
+		</div>
+	}
+}

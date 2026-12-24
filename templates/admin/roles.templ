@@ -1,0 +1,105 @@
+package admin
+
+import (
+	"github.com/rafa/go-shop/internal/auth"
+	"github.com/rafa/go-shop/internal/models"
+	"github.com/rafa/go-shop/templates/components"
+	"github.com/rafa/go-shop/templates/layouts"
+)
+
+type RolesPageData struct {
+	Roles       []models.Role
+	Permissions []auth.PermissionDef
+	Staff       []models.User
+	Message     string
+}
+
+templ Roles(data RolesPageData, user *layouts.AdminUser) {
+	@layouts.Admin("Roles", "roles", user) {
+		@RolesContent(data)
+	}
+}
+
+templ RolesContent(data RolesPageData) {
+	<div class="users-page">
+		<div class="users-header">
+			<h2>Roles and permissions</h2>
+		</div>
+
+		if data.Message != "" {
+			<p class="text-muted">{ data.Message }</p>
+		}
+		<p class="text-muted">Only the owner can change roles. A role can be deleted when nobody holds it.</p>
+
+		for _, role := range data.Roles {
+			<div class="role-card">
+				<form action={ templ.SafeURL("/admin/roles/" + role.ID.String()) } method="POST" class="role-form">
+					<label class="form-label" for={ "role-name-" + role.ID.String() }>Role name</label>
+					<input id={ "role-name-" + role.ID.String() } type="text" name="name" class="form-input" value={ role.Name } maxlength="255" required/>
+					<fieldset class="perm-list">
+						<legend>Permissions</legend>
+						for _, perm := range data.Permissions {
+							<label class="perm-option">
+								<input type="checkbox" name="permissions" value={ perm.Name } checked?={ hasPermission(role.Permissions, perm.Name) }/>
+								<span>{ perm.Label }</span>
+							</label>
+						}
+					</fieldset>
+					<button class="btn btn-primary btn-sm" type="submit">Save role</button>
+				</form>
+				<form action={ templ.SafeURL("/admin/roles/" + role.ID.String() + "/delete") } method="POST" class="role-delete-form">
+					<button class="btn btn-ghost btn-sm btn-danger" type="submit">Delete role</button>
+				</form>
+			</div>
+		}
+
+		@components.Card() {
+			@components.CardHeader("Add role")
+			@components.CardBody() {
+				<form action="/admin/roles" method="POST" class="role-form">
+					<label class="form-label" for="new-role-name">Role name</label>
+					<input id="new-role-name" type="text" name="name" class="form-input" maxlength="255" required/>
+					<fieldset class="perm-list">
+						<legend>Permissions</legend>
+						for _, perm := range data.Permissions {
+							<label class="perm-option">
+								<input type="checkbox" name="permissions" value={ perm.Name }/>
+								<span>{ perm.Label }</span>
+							</label>
+						}
+					</fieldset>
+					<button class="btn btn-primary btn-sm" type="submit">Create role</button>
+				</form>
+			}
+		}
+
+		@components.Card() {
+			@components.CardHeader("Transfer ownership")
+			@components.CardBody() {
+				if len(data.Staff) == 0 {
+					<p class="text-muted">There are no other staff accounts to take over.</p>
+				} else {
+					<p class="text-muted">The new owner takes over at once. You become an admin. They must have an authenticator app linked first.</p>
+					<form action="/admin/roles/transfer" method="POST" class="role-form">
+						<label class="form-label" for="transfer-user">New owner</label>
+						<select id="transfer-user" name="user_id" class="form-select" required>
+							for _, member := range data.Staff {
+								<option value={ member.ID.String() }>{ member.Name + " (@" + member.Username + ", " + member.RoleName + ")" }</option>
+							}
+						</select>
+						<button class="btn btn-ghost btn-sm btn-danger" type="submit">Transfer ownership</button>
+					</form>
+				}
+			}
+		}
+	</div>
+}
+
+func hasPermission(perms []string, name string) bool {
+	for _, p := range perms {
+		if p == name {
+			return true
+		}
+	}
+	return false
+}

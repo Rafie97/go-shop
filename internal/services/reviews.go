@@ -243,3 +243,63 @@ func (s *ReviewsService) Delete(ctx context.Context, id uuid.UUID) error {
 	}
 	return nil
 }
+
+// ReviewVersion identifies one review as staff saw it: its ID and the
+// updated_at shown on the page.
+type ReviewVersion struct {
+	ID        uuid.UUID
+	UpdatedAt time.Time
+}
+
+// MaxBulkReviewVersions bounds how many reviews one bulk request may name.
+const MaxBulkReviewVersions = 1000
+
+// PendingVersions returns the ID and version of every pending review (at most
+// MaxBulkReviewVersions), for the "Delete all pending" form.
+func (s *ReviewsService) PendingVersions(ctx context.Context) ([]ReviewVersion, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, updated_at FROM reviews WHERE NOT approved
+		ORDER BY created_at DESC LIMIT $1
+	`, MaxBulkReviewVersions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ReviewVersion
+	for rows.Next() {
+		var v ReviewVersion
+		if err := rows.Scan(&v.ID, &v.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+// DeletePendingVersions deletes the named reviews only if each is still
+// pending and unchanged (same updated_at) since staff loaded the page. It
+// returns how many were deleted; the rest were approved, edited or already
+// gone and are kept.
+func (s *ReviewsService) DeletePendingVersions(ctx context.Context, versions []ReviewVersion) (int, error) {
+	if len(versions) == 0 {
+		return 0, nil
+	}
+	if len(versions) > MaxBulkReviewVersions {
+		versions = versions[:MaxBulkReviewVersions]
+	}
+	ids := make([]uuid.UUID, len(versions))
+	stamps := make([]time.Time, len(versions))
+	for i, v := range versions {
+		ids[i] = v.ID
+		stamps[i] = v.UpdatedAt.UTC()
+	}
+	tag, err := s.pool.Exec(ctx, `
+		DELETE FROM reviews r
+		USING unnest($1::uuid[], $2::timestamptz[]) AS v(id, updated_at)
+		WHERE r.id = v.id AND r.updated_at = v.updated_at AND NOT r.approved
+	`, ids, stamps)
+	if err != nil {
+		return 0, err
+	}
+	return int(tag.RowsAffected()), nil
+}

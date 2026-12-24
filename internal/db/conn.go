@@ -47,14 +47,23 @@ func runMigrationStatements(pool *pgxpool.Pool) error {
 			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 			updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 		)`,
+		`CREATE TABLE IF NOT EXISTS roles (
+			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+			name VARCHAR(255) UNIQUE NOT NULL,
+			permissions TEXT[] NOT NULL DEFAULT '{}',
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		)`,
 		`CREATE TABLE IF NOT EXISTS users (
 			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 			email VARCHAR(255) UNIQUE,
 			username VARCHAR(255) UNIQUE NOT NULL,
 			password_hash VARCHAR(255) NOT NULL,
 			name VARCHAR(255),
-			role VARCHAR(50) NOT NULL DEFAULT 'user',
+			role_id UUID REFERENCES roles(id) ON DELETE RESTRICT,
+			is_owner BOOLEAN NOT NULL DEFAULT FALSE,
 			disabled BOOLEAN NOT NULL DEFAULT FALSE,
+			device_epoch INTEGER NOT NULL DEFAULT 0,
 			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 			updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 		)`,
@@ -103,6 +112,17 @@ func runMigrationStatements(pool *pgxpool.Pool) error {
 			value TEXT,
 			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 			updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		)`,
+		// Append-only audit trail. The app never updates or deletes rows.
+		`CREATE TABLE IF NOT EXISTS activity_log (
+			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+			actor_id UUID,
+			actor_username TEXT NOT NULL,
+			action VARCHAR(100) NOT NULL,
+			target TEXT NOT NULL DEFAULT '',
+			old_value TEXT NOT NULL DEFAULT '',
+			new_value TEXT NOT NULL DEFAULT '',
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 		)`,
 		`CREATE TABLE IF NOT EXISTS price_history (
 			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -184,6 +204,138 @@ func runMigrationStatements(pool *pgxpool.Pool) error {
 		`CREATE INDEX IF NOT EXISTS idx_aisle_products_item ON aisle_products(item_id)`,
 		`ALTER TABLE users ADD COLUMN IF NOT EXISTS disabled BOOLEAN NOT NULL DEFAULT FALSE`,
 		`ALTER TABLE reviews ADD COLUMN IF NOT EXISTS approved BOOLEAN NOT NULL DEFAULT TRUE`,
+		`ALTER TABLE users ADD COLUMN IF NOT EXISTS device_epoch INTEGER NOT NULL DEFAULT 0`,
+		// Guest orders. Names and prices are copied, and item_id deliberately has no
+		// foreign key, so editing or deleting an item never changes an old order.
+		`CREATE TABLE IF NOT EXISTS orders (
+			id UUID PRIMARY KEY,
+			order_number BIGINT GENERATED ALWAYS AS IDENTITY (START WITH 1001) UNIQUE,
+			checkout_key UUID NOT NULL UNIQUE,
+			guest_id TEXT,
+			status VARCHAR(20) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'done', 'cancelled')),
+			subtotal NUMERIC(18, 2) NOT NULL,
+			tax NUMERIC(18, 2) NOT NULL,
+			total NUMERIC(18, 2) NOT NULL,
+			item_count INTEGER NOT NULL,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			closed_at TIMESTAMPTZ
+		)`,
+		`CREATE TABLE IF NOT EXISTS order_items (
+			order_id UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+			position INTEGER NOT NULL,
+			item_id UUID NOT NULL,
+			name TEXT NOT NULL,
+			image_link TEXT NOT NULL DEFAULT '',
+			quantity INTEGER NOT NULL,
+			unit_price NUMERIC(10, 2) NOT NULL,
+			PRIMARY KEY (order_id, position)
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_orders_open ON orders(created_at) WHERE status = 'open'`,
+		// Older code stored '' (or padded values) when these fields were
+		// cleared; empty now always means NULL. Idempotent. A padded barcode
+		// is only trimmed when no other item's trimmed barcode is the same,
+		// so an upgrade never collides on the unique barcode or takes one
+		// item's barcode for another.
+		`UPDATE items SET barcode = NULL WHERE barcode IS NOT NULL AND btrim(barcode) = ''`,
+		`UPDATE items AS i SET barcode = btrim(i.barcode)
+		WHERE i.barcode IS NOT NULL
+		  AND btrim(i.barcode) <> ''
+		  AND i.barcode <> btrim(i.barcode)
+		  AND NOT EXISTS (
+			SELECT 1 FROM items AS j
+			WHERE j.id <> i.id
+			  AND j.barcode IS NOT NULL
+			  AND btrim(j.barcode) = btrim(i.barcode)
+		  )`,
+		`UPDATE items SET category = NULLIF(btrim(category), '') WHERE category IS DISTINCT FROM NULLIF(btrim(category), '')`,
+		`UPDATE items SET image_link = NULLIF(btrim(image_link), '') WHERE image_link IS DISTINCT FROM NULLIF(btrim(image_link), '')`,
+		`CREATE INDEX IF NOT EXISTS idx_activity_log_created ON activity_log(created_at DESC)`,
+		// Roles and the single owner (plan 10). The three starting roles keep
+		// fixed IDs so setup and ownership transfer can find them after a
+		// rename. They are seeded once; the marker in app_settings keeps a
+		// restart from re-creating renamed or deleted roles.
+		`ALTER TABLE users ADD COLUMN IF NOT EXISTS role_id UUID REFERENCES roles(id) ON DELETE RESTRICT`,
+		`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_owner BOOLEAN NOT NULL DEFAULT FALSE`,
+		`DO $$
+		BEGIN
+			IF NOT EXISTS (SELECT 1 FROM app_settings WHERE key = 'roles_seeded') THEN
+				INSERT INTO roles (id, name, permissions) VALUES
+					('11111111-1111-4111-8111-111111111111', 'Cashier', ARRAY['orders']),
+					('22222222-2222-4222-8222-222222222222', 'Manager', ARRAY['orders', 'refund_within_limits', 'items', 'reviews']),
+					('33333333-3333-4333-8333-333333333333', 'Admin', ARRAY['orders', 'refund_within_limits', 'refund_above_limits', 'items', 'reviews', 'manage_staff', 'bitcoin_emergency', 'activity_log'])
+				ON CONFLICT DO NOTHING;
+				INSERT INTO app_settings (key, value) VALUES ('roles_seeded', '1')
+				ON CONFLICT (key) DO NOTHING;
+			END IF;
+		END $$`,
+		// Move old users.role values to the matching roles, then drop the
+		// column. Old 'user' accounts keep no role, so they get no permissions.
+		`DO $$
+		BEGIN
+			IF EXISTS (
+				SELECT 1 FROM information_schema.columns
+				WHERE table_schema = current_schema() AND table_name = 'users' AND column_name = 'role'
+			) THEN
+				UPDATE users SET role_id = '33333333-3333-4333-8333-333333333333'
+					WHERE role_id IS NULL AND role = 'admin';
+				UPDATE users SET role_id = '22222222-2222-4222-8222-222222222222'
+					WHERE role_id IS NULL AND role = 'manager';
+				ALTER TABLE users DROP COLUMN role;
+			END IF;
+		END $$`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_one_owner ON users(is_owner) WHERE is_owner`,
+		// Authenticator apps (TOTP) and one-time recovery codes (plan 10,
+		// phase 2). secret and pending_secret hold the encrypted base32 secret;
+		// pending_secret exists only while linking a new app.
+		`CREATE TABLE IF NOT EXISTS user_authenticators (
+			user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+			secret TEXT,
+			pending_secret TEXT,
+			last_step BIGINT NOT NULL DEFAULT 0,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			confirmed_at TIMESTAMPTZ
+		)`,
+		`CREATE TABLE IF NOT EXISTS recovery_codes (
+			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+			user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+			code_hash VARCHAR(255) NOT NULL,
+			used_at TIMESTAMPTZ,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		)`,
+		// One-time links printed by the reset-owner command.
+		`CREATE TABLE IF NOT EXISTS owner_resets (
+			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+			user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+			token_hash VARCHAR(255) NOT NULL UNIQUE,
+			expires_at TIMESTAMPTZ NOT NULL,
+			used_at TIMESTAMPTZ,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_recovery_codes_user ON recovery_codes(user_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_owner_resets_user ON owner_resets(user_id)`,
+		// Lightning payments (plan 09, phase 1). Paid is separate from the
+		// open, done and cancelled order status.
+		`ALTER TABLE orders ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ`,
+		`ALTER TABLE orders ADD COLUMN IF NOT EXISTS overpaid BOOLEAN NOT NULL DEFAULT FALSE`,
+		`ALTER TABLE orders ADD COLUMN IF NOT EXISTS paid_sat BIGINT NOT NULL DEFAULT 0`,
+		`CREATE TABLE IF NOT EXISTS payments (
+			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+			order_id UUID REFERENCES orders(id) ON DELETE CASCADE,
+			address TEXT NOT NULL,
+			payment_hash TEXT NOT NULL UNIQUE,
+			invoice TEXT NOT NULL,
+			verify_url TEXT NOT NULL,
+			amount_sat BIGINT NOT NULL,
+			usd_per_btc NUMERIC(18, 2) NOT NULL,
+			status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid', 'expired')),
+			expires_at TIMESTAMPTZ NOT NULL,
+			paid_at TIMESTAMPTZ,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			checked_at TIMESTAMPTZ
+		)`,
+		`ALTER TABLE payments ADD COLUMN IF NOT EXISTS checked_at TIMESTAMPTZ`,
+		`CREATE INDEX IF NOT EXISTS idx_payments_order ON payments(order_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_payments_pending ON payments(status, created_at)`,
 	}
 
 	for _, stmt := range statements {

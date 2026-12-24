@@ -1,0 +1,193 @@
+package admin
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/rafa/go-shop/internal/services"
+	"github.com/rafa/go-shop/templates/components"
+	"github.com/rafa/go-shop/templates/layouts"
+)
+
+type OrdersPage struct {
+	Orders     []services.Order
+	Page       int
+	TotalPages int
+	Total      int
+}
+
+templ Orders(data OrdersPage, user *layouts.AdminUser) {
+	@layouts.Admin("Orders", "orders", user) {
+		@OrdersContent(data)
+	}
+}
+
+templ OrdersContent(data OrdersPage) {
+	<div class="users-page">
+		<div class="users-header">
+			<h2>Orders</h2>
+		</div>
+		if len(data.Orders) == 0 {
+			@components.EmptyState("No orders yet", "🧾") {
+				<p>Orders placed from the shop will appear here.</p>
+			}
+		} else {
+			@components.Table() {
+				<thead>
+					<tr>
+						<th>Order</th>
+						<th>Placed</th>
+						<th>Items</th>
+						<th>Total</th>
+						<th>Status</th>
+					</tr>
+				</thead>
+				<tbody>
+					for _, order := range data.Orders {
+						<tr>
+							<td>
+								<a href={ templ.SafeURL("/admin/orders/" + order.ID.String()) }>{ fmt.Sprintf("#%d", order.OrderNumber) }</a>
+							</td>
+							<td>{ formatOrderTime(order.CreatedAt) }</td>
+							<td>{ fmt.Sprint(order.ItemCount) }</td>
+							<td>{ fmt.Sprintf("$%.2f", order.Amount) }</td>
+							<td>
+								@orderStatusBadge(order.Status)
+								if order.PaidAt != nil {
+									@components.Badge("PAID", "promo")
+									if order.Overpaid {
+										@components.Badge("PAID TWICE", "danger")
+									}
+								}
+							</td>
+						</tr>
+					}
+				</tbody>
+			}
+			<div class="role-buttons">
+				<span class="text-muted">
+					Page { fmt.Sprint(data.Page) } of { fmt.Sprint(data.TotalPages) } ({ fmt.Sprint(data.Total) } orders)
+				</span>
+				if data.Page > 1 {
+					<a class="btn btn-secondary btn-sm" href={ templ.SafeURL(fmt.Sprintf("/admin/orders?page=%d", data.Page-1)) }>Previous</a>
+				}
+				if data.Page < data.TotalPages {
+					<a class="btn btn-secondary btn-sm" href={ templ.SafeURL(fmt.Sprintf("/admin/orders?page=%d", data.Page+1)) }>Next</a>
+				}
+			</div>
+		}
+	</div>
+}
+
+templ Order(order *services.Order, message string, user *layouts.AdminUser) {
+	@layouts.Admin("Orders", "orders", user) {
+		@OrderContent(order, message)
+	}
+}
+
+templ OrderContent(order *services.Order, message string) {
+	<div class="users-page">
+		<a class="back-link" href="/admin/orders">Back to orders</a>
+		<div class="users-header">
+			<h2>{ fmt.Sprintf("Order #%d", order.OrderNumber) }</h2>
+			@orderStatusBadge(order.Status)
+			if order.PaidAt != nil {
+				@components.Badge("PAID", "promo")
+				if order.Overpaid {
+					@components.Badge("PAID TWICE", "danger")
+				}
+			}
+		</div>
+		if order.PaidAt != nil {
+			<p class="order-paid">
+				Paid by bitcoin { formatOrderTime(*order.PaidAt) }: { fmt.Sprintf("%d sats", order.PaidSat) }.
+				if order.Overpaid {
+					The shopper paid twice and is owed a refund.
+				}
+			</p>
+		}
+		if message != "" {
+			<p class="text-muted" role="status">{ message }</p>
+		}
+		<p class="text-muted">
+			Placed { formatOrderTime(order.CreatedAt) }
+			if order.ClosedAt != nil {
+				· Closed { formatOrderTime(*order.ClosedAt) }
+			}
+			if order.GuestID != "" {
+				· Phone ID { shortGuestID(order.GuestID) }
+			}
+		</p>
+		@components.Table() {
+			<thead>
+				<tr>
+					<th>Item</th>
+					<th>Quantity</th>
+					<th>Price</th>
+					<th>Line total</th>
+				</tr>
+			</thead>
+			<tbody>
+				for _, line := range order.Lines {
+					<tr>
+						<td>{ line.Name }</td>
+						<td>{ fmt.Sprint(line.Quantity) }</td>
+						<td>{ fmt.Sprintf("$%.2f", line.PriceAtPurchase) }</td>
+						<td>{ fmt.Sprintf("$%.2f", line.PriceAtPurchase*float64(line.Quantity)) }</td>
+					</tr>
+				}
+			</tbody>
+			<tfoot class="order-totals">
+				<tr>
+					<th colspan="3" scope="row">Subtotal</th>
+					<td>{ fmt.Sprintf("$%.2f", order.Subtotal) }</td>
+				</tr>
+				<tr>
+					<th colspan="3" scope="row">Tax</th>
+					<td>{ fmt.Sprintf("$%.2f", order.Tax) }</td>
+				</tr>
+				<tr>
+					<th colspan="3" scope="row">Total</th>
+					<td>{ fmt.Sprintf("$%.2f", order.Amount) }</td>
+				</tr>
+			</tfoot>
+		}
+		if order.Status == services.OrderOpen {
+			if order.PaidAt != nil {
+				<p class="order-refund-warning"><strong>Cancelling this order does not refund it.</strong> The shopper paid by bitcoin and is owed a refund.</p>
+			}
+			<div class="role-buttons">
+				<form action={ templ.SafeURL("/admin/orders/" + order.ID.String() + "/done") } method="POST">
+					<button class="btn btn-primary" type="submit">Mark done</button>
+				</form>
+				<form action={ templ.SafeURL("/admin/orders/" + order.ID.String() + "/cancel") } method="POST">
+					<button class="btn btn-ghost btn-danger" type="submit">Cancel order</button>
+				</form>
+			</div>
+		}
+	</div>
+}
+
+templ orderStatusBadge(status string) {
+	switch status {
+		case services.OrderDone:
+			@components.Badge("DONE", "promo")
+		case services.OrderCancelled:
+			@components.Badge("CANCELLED", "danger")
+		default:
+			@components.Badge("OPEN", "warning")
+	}
+}
+
+// formatOrderTime includes the zone because containers usually run in UTC.
+func formatOrderTime(t time.Time) string {
+	return t.Local().Format("Jan 2, 2006 15:04 MST")
+}
+
+// shortGuestID is enough for staff to spot several orders from one phone.
+func shortGuestID(id string) string {
+	if len(id) > 8 {
+		return id[:8]
+	}
+	return id
+}

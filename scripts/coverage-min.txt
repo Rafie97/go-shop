@@ -1,0 +1,7 @@
+# Packages that must keep at least this covered share (percent of statements).
+# Plan 10 asks for 90% in the permission and authenticator code.
+internal/auth 90
+# Plan 09 asks for 90% in the payment and refund code.
+internal/lightning 90
+internal/price 90
+internal/safehttp 90

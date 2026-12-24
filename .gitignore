@@ -25,11 +25,13 @@ go.work
 tmp/
 dist/
 
-# Generated files
+# Generated files (vendored modules keep theirs: templ's CLI ships one)
 *_templ.go
+!/vendor/**/*_templ.go
 
 # Environment
 .env
+docker/caddy/caddy.env
 .env.local
 .env.*.local
 

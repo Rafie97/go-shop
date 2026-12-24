@@ -1,0 +1,121 @@
+package admin
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/rafa/go-shop/internal/models"
+	"github.com/rafa/go-shop/internal/services"
+	"github.com/rafa/go-shop/templates/components"
+	"github.com/rafa/go-shop/templates/layouts"
+)
+
+type ActivityPageData struct {
+	Entries    []models.ActivityEntry
+	Page       int
+	TotalPages int
+	Total      int
+}
+
+templ Activity(data ActivityPageData, user *layouts.AdminUser) {
+	@layouts.Admin("Activity", "activity", user) {
+		@ActivityContent(data)
+	}
+}
+
+templ ActivityContent(data ActivityPageData) {
+	<div class="users-page">
+		<div class="users-header">
+			<h2>Activity log</h2>
+		</div>
+		<p class="text-muted">Entries cannot be edited or deleted.</p>
+		if len(data.Entries) == 0 {
+			@components.EmptyState("No activity yet", "📋") {
+				<p>Role, staff and price changes will appear here.</p>
+			}
+		} else {
+			@components.Table() {
+				<thead>
+					<tr>
+						<th>When</th>
+						<th>Who</th>
+						<th>What</th>
+						<th>Old value</th>
+						<th>New value</th>
+					</tr>
+				</thead>
+				<tbody>
+					for _, entry := range data.Entries {
+						<tr>
+							<td>{ formatActivityTime(entry.CreatedAt) }</td>
+							<td>{ entry.ActorUsername }</td>
+							<td>
+								{ activityActionLabel(entry.Action) }
+								if entry.Target != "" {
+									<span class="text-muted"> · { entry.Target }</span>
+								}
+							</td>
+							<td>{ valueOrDash(entry.OldValue) }</td>
+							<td>{ valueOrDash(entry.NewValue) }</td>
+						</tr>
+					}
+				</tbody>
+			}
+			<div class="role-buttons">
+				<span class="text-muted">
+					Page { fmt.Sprint(data.Page) } of { fmt.Sprint(data.TotalPages) } ({ fmt.Sprint(data.Total) } entries)
+				</span>
+				if data.Page > 1 {
+					<a class="btn btn-secondary btn-sm" href={ templ.SafeURL(fmt.Sprintf("/admin/activity?page=%d", data.Page-1)) }>Previous</a>
+				}
+				if data.Page < data.TotalPages {
+					<a class="btn btn-secondary btn-sm" href={ templ.SafeURL(fmt.Sprintf("/admin/activity?page=%d", data.Page+1)) }>Next</a>
+				}
+			</div>
+		}
+	</div>
+}
+
+func activityActionLabel(action string) string {
+	switch action {
+	case services.ActivityRoleCreate:
+		return "Created role"
+	case services.ActivityRoleUpdate:
+		return "Changed role"
+	case services.ActivityRoleDelete:
+		return "Deleted role"
+	case services.ActivityOwnerTransfer:
+		return "Transferred ownership"
+	case services.ActivityOwnerPromote:
+		return "Made first owner"
+	case services.ActivityStaffCreate:
+		return "Created staff account"
+	case services.ActivityStaffRole:
+		return "Changed staff role"
+	case services.ActivityStaffPasswordReset:
+		return "Reset staff password"
+	case services.ActivityStaffPasswordChange:
+		return "Changed own password"
+	case services.ActivityStaffDisable:
+		return "Disabled staff account"
+	case services.ActivityStaffEnable:
+		return "Enabled staff account"
+	case services.ActivityItemCreate:
+		return "Created item"
+	case services.ActivityItemPrice:
+		return "Changed item price"
+	default:
+		return action
+	}
+}
+
+func formatActivityTime(t time.Time) string {
+	return t.Local().Format("Jan 2, 2006 15:04 MST")
+}
+
+func valueOrDash(v string) string {
+	if v == "" {
+		return "-"
+	}
+	return v
+}
