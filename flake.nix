@@ -94,7 +94,9 @@
                   "-H 'Host: shop.test' -d 'username=owner&password=ownerpass123'"
               )
               assert "set-cookie: session=" in headers.lower(), headers
-              cookie = re.search(r"(?im)^set-cookie:\s*(session=[^;]+)", headers).group(1)
+              match = re.search(r"(?im)^set-cookie:\s*(session=[^;]+)", headers)
+              assert match, headers
+              cookie = match.group(1)
 
               page = machine.succeed(
                   "curl -fsS http://127.0.0.1/admin/dashboard "
