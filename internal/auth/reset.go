@@ -81,6 +81,28 @@ func (a *Auth) ResetOwner(ctx context.Context, token, newPassword string, now ti
 	if token == "" {
 		return nil, ErrResetInvalid
 	}
+	tokenHash := a.resetHash(token)
+
+	var usable bool
+	if err := a.pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM owner_resets r
+			JOIN users u ON u.id = r.user_id
+			WHERE r.token_hash = $1 AND r.used_at IS NULL AND r.expires_at > $2
+			  AND u.is_owner AND NOT u.disabled
+		)`, tokenHash, now).Scan(&usable); err != nil {
+		return nil, err
+	}
+	if !usable {
+		return nil, ErrResetInvalid
+	}
+
+	check, err := a.LoginGuard.AcquirePasswordCheck(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer check.Release()
+
 	hash, err := HashPassword(newPassword)
 	if err != nil {
 		return nil, err
@@ -97,7 +119,7 @@ func (a *Auth) ResetOwner(ctx context.Context, token, newPassword string, now ti
 	var usedAt sql.NullTime
 	err = tx.QueryRow(ctx,
 		`SELECT id, user_id, expires_at, used_at FROM owner_resets WHERE token_hash = $1 FOR UPDATE`,
-		a.resetHash(token),
+		tokenHash,
 	).Scan(&resetID, &userID, &expiresAt, &usedAt)
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && (usedAt.Valid || !expiresAt.After(now))) {
 		return nil, ErrResetInvalid

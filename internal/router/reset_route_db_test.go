@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/rafa/go-shop/internal/auth"
 )
 
 func TestResetOwnerThroughRouter(t *testing.T) {
@@ -88,5 +90,46 @@ func TestResetOwnerThroughRouter(t *testing.T) {
 	}, "")
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "invalid or has expired") {
 		t.Fatalf("expired reset token = %d", rec.Code)
+	}
+}
+
+func TestResetOwnerBusyReturns429(t *testing.T) {
+	h, r, _ := newPermRouter(t)
+	ctx := context.Background()
+	seedOwner(t, h)
+	token, _, _, err := h.Auth.CreateOwnerReset(ctx, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	h.Auth.LoginGuard = auth.NewLoginGuard(2, 5, 10, 0, 0)
+	h.Auth.LoginGuard.SetMaxWait(50 * time.Millisecond)
+	held, err := h.Auth.LoginGuard.Acquire(ctx, "someone", "198.51.100.9")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rec := postForm(r, "/reset-owner", url.Values{
+		"token": {token}, "password": {"newownerpass1"}, "confirm_password": {"newownerpass1"},
+	}, "")
+	if rec.Code != http.StatusTooManyRequests {
+		held.Release(true)
+		t.Fatalf("reset-owner with held shared slot = %d, want 429", rec.Code)
+	}
+	if body := rec.Body.String(); !strings.Contains(body, "reopen your original reset link") {
+		held.Release(true)
+		t.Fatalf("429 response did not tell the owner to reopen the original link: %q", body)
+	}
+	held.Release(true)
+	oldLogin := postForm(r, "/admin/login", url.Values{"username": {"owner"}, "password": {"password123"}}, "")
+	if oldLogin.Code != http.StatusSeeOther {
+		t.Fatalf("password changed during a refused reset: login = %d", oldLogin.Code)
+	}
+
+	rec = postForm(r, "/reset-owner", url.Values{
+		"token": {token}, "password": {"newownerpass1"}, "confirm_password": {"newownerpass1"},
+	}, "")
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/admin/authenticator?reset=1" {
+		t.Fatalf("reset-owner after slot release = %d %q", rec.Code, rec.Header().Get("Location"))
 	}
 }

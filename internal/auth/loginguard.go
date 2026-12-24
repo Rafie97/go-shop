@@ -123,6 +123,32 @@ func (g *LoginGuard) AcquireDevice(ctx context.Context, deviceID, username strin
 	return a, err
 }
 
+// PasswordCheck holds one shared password-check slot for work outside login,
+// such as resetting the owner login. Call Release exactly once when finished.
+type PasswordCheck struct {
+	checks chan struct{}
+}
+
+// AcquirePasswordCheck waits for one of the shared password-check slots (never
+// the device-reserved ones), at most the guard's total waiting budget.
+func (g *LoginGuard) AcquirePasswordCheck(parent context.Context) (*PasswordCheck, error) {
+	ctx, cancel := context.WithTimeout(parent, g.maxWait)
+	defer cancel()
+	select {
+	case g.checks <- struct{}{}:
+		return &PasswordCheck{checks: g.checks}, nil
+	case <-ctx.Done():
+		if parent.Err() == nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return nil, ErrLoginTimeout
+		}
+		return nil, ctx.Err()
+	}
+}
+
+func (c *PasswordCheck) Release() {
+	<-c.checks
+}
+
 func (g *LoginGuard) acquire(parent context.Context, lane map[string]*guardAccount, key, ipKey string, checks chan struct{}) (*LoginAttempt, error) {
 	ctx, cancel := context.WithTimeout(parent, g.maxWait)
 	defer cancel()

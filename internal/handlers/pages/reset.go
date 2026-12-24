@@ -48,12 +48,16 @@ func (h *Handler) ResetOwnerSubmit(w http.ResponseWriter, r *http.Request) {
 
 	session, err := h.Auth.ResetOwner(r.Context(), token, password, time.Now())
 	if err != nil {
-		if errors.Is(err, auth.ErrResetInvalid) {
+		switch {
+		case errors.Is(err, auth.ErrResetInvalid):
 			pages.ResetOwner("This reset link is invalid or has expired.").Render(r.Context(), w)
-			return
+		case errors.Is(err, auth.ErrLoginBusy), errors.Is(err, auth.ErrLoginTimeout):
+			w.WriteHeader(http.StatusTooManyRequests)
+			pages.ResetOwner("Too many reset attempts right now. Wait a few seconds, then reopen your original reset link.").Render(r.Context(), w)
+		default:
+			log.Printf("reset-owner: %v", err)
+			http.Error(w, "Failed to reset owner login", http.StatusInternalServerError)
 		}
-		log.Printf("reset-owner: %v", err)
-		http.Error(w, "Failed to reset owner login", http.StatusInternalServerError)
 		return
 	}
 

@@ -199,7 +199,11 @@ details. Remove the mark when the feature lands.
   routes add their key to `sensitiveRouteKeys`. `cmd/server reset-owner` prints
   a one-time `/reset-owner#token` link that sets a new password, clears the
   authenticator and recovery codes, ends sessions and device cookies, and
-  signs the owner in to link a new app. Recipes (`/admin/recipes`): `GET /new`, `GET /{id}`
+  signs the owner in to link a new app. The reset POST checks the link is
+  unused, unexpired and belongs to an enabled owner before hashing the
+  password, and takes the same shared password-check cap as login (429 and
+  a message to reopen the original link when it waits past the budget).
+  Recipes (`/admin/recipes`): `GET /new`, `GET /{id}`
   (editor in the side panel), `GET /search-items?q=` (non-recipe items,
   20 max, marks ingredients already in the form), `POST /` and `PUT /{id}`
   (name 1–255 chars, serves 1–100, optional http(s) image URL, up to 50
