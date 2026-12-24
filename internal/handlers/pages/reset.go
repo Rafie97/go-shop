@@ -54,6 +54,8 @@ func (h *Handler) ResetOwnerSubmit(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, auth.ErrLoginBusy), errors.Is(err, auth.ErrLoginTimeout):
 			w.WriteHeader(http.StatusTooManyRequests)
 			pages.ResetOwner("Too many reset attempts right now. Wait a few seconds, then reopen your original reset link.").Render(r.Context(), w)
+		case errors.Is(err, auth.ErrSessionStale):
+			pages.ResetOwner("Your password was reset, but the account changed again before you were signed in. Sign in with your new password, or request a fresh reset link.").Render(r.Context(), w)
 		default:
 			log.Printf("reset-owner: %v", err)
 			http.Error(w, "Failed to reset owner login", http.StatusInternalServerError)

@@ -181,8 +181,11 @@ func (a *Auth) login(ctx context.Context, input LoginInput, knownDevice bool) (*
 		}
 	}
 
-	session, err := a.Sessions.Create(ctx, userID)
+	session, err := a.Sessions.CreateIfUnchanged(ctx, userID, epoch)
 	if err != nil {
+		if errors.Is(err, ErrSessionStale) {
+			return nil, ErrInvalidCredentials
+		}
 		return nil, err
 	}
 	session.DeviceEpoch = epoch

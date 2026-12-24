@@ -4,11 +4,17 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+// ErrSessionStale is returned when the account's password, device epoch or
+// enabled state changed before the session could be issued.
+var ErrSessionStale = errors.New("account changed before the session was issued")
 
 type SessionManager struct {
 	pool   *pgxpool.Pool
@@ -51,7 +57,26 @@ const sessionUserQuery = `SELECT u.username, COALESCE(u.email, ''), COALESCE(u.n
 	COALESCE(r.name, ''), COALESCE(r.permissions, '{}'), u.is_owner
 	FROM users u LEFT JOIN roles r ON r.id = u.role_id`
 
+// beforeSessionIssue runs at the start of session issuance. Tests replace it
+// to commit a credential change between checking credentials and inserting
+// the session.
+var beforeSessionIssue = func(context.Context) {}
+
 func (sm *SessionManager) Create(ctx context.Context, userID uuid.UUID) (*SessionData, error) {
+	return sm.create(ctx, userID, nil)
+}
+
+// CreateIfUnchanged issues a session only while the user is enabled and still
+// on expectedEpoch. It locks the user row in the inserting transaction, so a
+// credential change that committed after the caller checked the password
+// either happens before this check (and rejects the stale issue) or after the
+// insert (and its session delete removes the new session).
+func (sm *SessionManager) CreateIfUnchanged(ctx context.Context, userID uuid.UUID, expectedEpoch int) (*SessionData, error) {
+	return sm.create(ctx, userID, &expectedEpoch)
+}
+
+func (sm *SessionManager) create(ctx context.Context, userID uuid.UUID, expectedEpoch *int) (*SessionData, error) {
+	beforeSessionIssue(ctx)
 	token, err := generateToken(32)
 	if err != nil {
 		return nil, err
@@ -59,11 +84,31 @@ func (sm *SessionManager) Create(ctx context.Context, userID uuid.UUID) (*Sessio
 
 	expiresAt := time.Now().Add(sm.expiry)
 
-	_, err = sm.pool.Exec(ctx,
+	tx, err := sm.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+
+	if expectedEpoch != nil {
+		var epoch int
+		var disabled bool
+		err := tx.QueryRow(ctx,
+			`SELECT device_epoch, disabled FROM users WHERE id = $1 FOR UPDATE`,
+			userID,
+		).Scan(&epoch, &disabled)
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && (disabled || epoch != *expectedEpoch)) {
+			return nil, ErrSessionStale
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	if _, err := tx.Exec(ctx,
 		`INSERT INTO sessions (user_id, token, expires_at) VALUES ($1, $2, $3)`,
 		userID, token, expiresAt,
-	)
-	if err != nil {
+	); err != nil {
 		return nil, err
 	}
 
@@ -73,11 +118,14 @@ func (sm *SessionManager) Create(ctx context.Context, userID uuid.UUID) (*Sessio
 	session.UserID = userID
 	session.ExpiresAt = expiresAt
 
-	err = sm.pool.QueryRow(ctx,
+	err = tx.QueryRow(ctx,
 		sessionUserQuery+` WHERE u.id = $1`,
 		userID,
 	).Scan(&session.Username, &session.Email, &session.Name, &session.RoleName, &session.Permissions, &session.IsOwner)
 	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
 	session.Permissions = NormalizePermissions(session.Permissions)

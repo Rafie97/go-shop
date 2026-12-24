@@ -155,7 +155,7 @@ func (a *Auth) ResetOwner(ctx context.Context, token, newPassword string, now ti
 		return nil, err
 	}
 
-	session, err := a.Sessions.Create(ctx, userID)
+	session, err := a.Sessions.CreateIfUnchanged(ctx, userID, epoch)
 	if err != nil {
 		return nil, err
 	}

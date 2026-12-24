@@ -123,8 +123,11 @@ func (a *Auth) CompleteLoginChallenge(ctx context.Context, ch *LoginChallenge, c
 		}
 		return nil, err
 	}
-	session, err := a.Sessions.Create(ctx, ch.UserID)
+	session, err := a.Sessions.CreateIfUnchanged(ctx, ch.UserID, epoch)
 	if err != nil {
+		if errors.Is(err, ErrSessionStale) {
+			return nil, ErrChallengeInvalid
+		}
 		return nil, err
 	}
 	session.DeviceEpoch = epoch

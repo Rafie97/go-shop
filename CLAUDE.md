@@ -184,7 +184,10 @@ details. Remove the mark when the feature lands.
   owner and the old owner an admin in one transaction. Roles and permissions
   are read on every request, so a change applies on the next request; a role
   change, password change or disabling an account still ends that user's
-  sessions, and disabled accounts cannot log in. Pages hide links and buttons
+  sessions, and disabled accounts cannot log in. Login, challenge completion
+  and the owner-reset session lock the user row and re-check `device_epoch`
+  and `disabled` when inserting the session, so an in-flight sign-in cannot
+  leave a session behind a password reset or disable. Pages hide links and buttons
   the signed-in user cannot use. Staff change their own password at
   `/admin/password`. The activity log (`/admin/activity`, `activity_log` table)
   is append-only: who, what, when and the old and new value for role,
@@ -202,7 +205,10 @@ details. Remove the mark when the feature lands.
   signs the owner in to link a new app. The reset POST checks the link is
   unused, unexpired and belongs to an enabled owner before hashing the
   password, and takes the same shared password-check cap as login (429 and
-  a message to reopen the original link when it waits past the budget).
+  a message to reopen the original link when it waits past the budget). If
+  the account changes again before its new session is issued, the reset is
+  kept and the page says to sign in with the new password or request a fresh
+  link.
   Recipes (`/admin/recipes`): `GET /new`, `GET /{id}`
   (editor in the side panel), `GET /search-items?q=` (non-recipe items,
   20 max, marks ingredients already in the form), `POST /` and `PUT /{id}`
