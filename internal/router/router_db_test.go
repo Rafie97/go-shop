@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/rafa/go-shop/internal/auth"
 	"github.com/rafa/go-shop/internal/config"
 	"github.com/rafa/go-shop/internal/guestid"
@@ -35,6 +36,12 @@ func newTestRouter(t *testing.T) (*handlers.Handlers, http.Handler) {
 // config-dependent middleware) is built.
 func newTestRouterWith(t *testing.T, adjust func(*config.Config)) (*handlers.Handlers, http.Handler) {
 	t.Helper()
+	h, r, _ := newTestRouterWithPool(t, adjust)
+	return h, r
+}
+
+func newTestRouterWithPool(t *testing.T, adjust func(*config.Config)) (*handlers.Handlers, http.Handler, *pgxpool.Pool) {
+	t.Helper()
 	pool := testdb.New(t)
 	cfg := &config.Config{
 		ListenAddr:    ":0",
@@ -53,7 +60,7 @@ func newTestRouterWith(t *testing.T, adjust func(*config.Config)) (*handlers.Han
 	}
 	h.Auth.Devices = auth.NewDeviceCookies(key, cfg.SecureCookies())
 	h.Auth.SetAppKey(key)
-	return h, testhttp.Strict(t, router.New(h, guestid.New(key, cfg.SecureCookies())))
+	return h, testhttp.Strict(t, router.New(h, guestid.New(key, cfg.SecureCookies()))), pool
 }
 
 func postSetup(t *testing.T, r http.Handler, code, username string) *httptest.ResponseRecorder {
@@ -888,6 +895,90 @@ func TestInventoryUpdateFormSemantics(t *testing.T) {
 	got, _ = h.Services.Items.GetByID(ctx, b.ID)
 	if got.Name != "Bananas" || got.Price != 2 {
 		t.Fatalf("invalid forms changed the item: %+v", got)
+	}
+}
+
+func TestInventoryPriceOnlyEditPreservesPaddedBarcode(t *testing.T) {
+	h, r, pool := newTestRouterWithPool(t, nil)
+	ctx := context.Background()
+	cookie := adminSession(t, h)
+	plain, err := h.Services.Items.Create(ctx, services.CreateItemInput{Name: "Plain", Barcode: "123", Price: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	padded, err := h.Services.Items.Create(ctx, services.CreateItemInput{Name: "Padded", Barcode: "456", Price: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A legacy padded barcode preserved by the startup migration because
+	// trimming it would collide with the other item.
+	if _, err := pool.Exec(ctx, `UPDATE items SET barcode = ' 123 ' WHERE id = $1`, padded.ID); err != nil {
+		t.Fatal(err)
+	}
+	other, err := h.Services.Items.Create(ctx, services.CreateItemInput{Name: "Other", Barcode: "999", Price: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The edit form sends the stored padded barcode back unchanged while
+	// the price changes.
+	rec := sendForm(r, http.MethodPut, "/admin/inventory/"+padded.ID.String(), url.Values{
+		"name": {"Padded"}, "barcode": {" 123 "}, "category": {""}, "image_link": {""},
+		"price": {"3"}, "stock": {"1"}, "promo_present": {"1"},
+	}, cookie)
+	if rec.Code != http.StatusOK || rec.Header().Get("HX-Reswap") == "none" {
+		t.Fatalf("price-only edit: status=%d reswap=%q trigger=%q", rec.Code, rec.Header().Get("HX-Reswap"), rec.Header().Get("HX-Trigger"))
+	}
+	gotPadded, err := h.Services.Items.GetByID(ctx, padded.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotPadded.Price != 3 || !gotPadded.Barcode.Valid || gotPadded.Barcode.String != " 123 " {
+		t.Fatalf("padded item after price edit: price=%v barcode=%v", gotPadded.Price, gotPadded.Barcode)
+	}
+	gotPlain, err := h.Services.Items.GetByID(ctx, plain.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !gotPlain.Barcode.Valid || gotPlain.Barcode.String != "123" {
+		t.Fatalf("plain item barcode changed: %v", gotPlain.Barcode)
+	}
+
+	// An explicit barcode change is still validated. Submitting the trimmed
+	// value of the padded barcode counts as a change, not as unchanged.
+	rec = sendForm(r, http.MethodPut, "/admin/inventory/"+padded.ID.String(), url.Values{
+		"name": {"Padded"}, "barcode": {"123"}, "price": {"3"},
+	}, cookie)
+	if rec.Header().Get("HX-Reswap") != "none" || !strings.Contains(rec.Header().Get("HX-Trigger"), "already uses this barcode") {
+		t.Fatalf("trimmed barcode edit: status=%d reswap=%q trigger=%q", rec.Code, rec.Header().Get("HX-Reswap"), rec.Header().Get("HX-Trigger"))
+	}
+	gotPadded, _ = h.Services.Items.GetByID(ctx, padded.ID)
+	if gotPadded.Barcode.String != " 123 " {
+		t.Fatalf("rejected trimmed barcode changed it: %v", gotPadded.Barcode)
+	}
+	rec = sendForm(r, http.MethodPut, "/admin/inventory/"+padded.ID.String(), url.Values{
+		"name": {"Padded"}, "barcode": {"999"}, "price": {"3"},
+	}, cookie)
+	if rec.Header().Get("HX-Reswap") != "none" || !strings.Contains(rec.Header().Get("HX-Trigger"), "already uses this barcode") {
+		t.Fatalf("duplicate barcode edit: status=%d reswap=%q trigger=%q", rec.Code, rec.Header().Get("HX-Reswap"), rec.Header().Get("HX-Trigger"))
+	}
+	gotPadded, _ = h.Services.Items.GetByID(ctx, padded.ID)
+	if gotPadded.Barcode.String != " 123 " {
+		t.Fatalf("rejected duplicate changed barcode: %v", gotPadded.Barcode)
+	}
+	gotOther, _ := h.Services.Items.GetByID(ctx, other.ID)
+	if gotOther.Barcode.String != "999" {
+		t.Fatalf("other item barcode changed: %v", gotOther.Barcode)
+	}
+	rec = sendForm(r, http.MethodPut, "/admin/inventory/"+padded.ID.String(), url.Values{
+		"name": {"Padded"}, "barcode": {"777"}, "price": {"3"},
+	}, cookie)
+	if rec.Code != http.StatusOK || rec.Header().Get("HX-Reswap") == "none" {
+		t.Fatalf("unique barcode edit: status=%d reswap=%q trigger=%q", rec.Code, rec.Header().Get("HX-Reswap"), rec.Header().Get("HX-Trigger"))
+	}
+	gotPadded, _ = h.Services.Items.GetByID(ctx, padded.ID)
+	if gotPadded.Barcode.String != "777" {
+		t.Fatalf("unique barcode edit: %v", gotPadded.Barcode)
 	}
 }
 

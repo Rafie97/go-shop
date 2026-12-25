@@ -410,7 +410,10 @@ There is no sqlc (it was removed; services write SQL by hand).
    to NULL (startup migrations turn old `''`/whitespace-only values into
    NULL and trim padded ones; padded barcodes are left unchanged when
    trimming would collide with another item's barcode), so any number of
-   items can have no barcode; the edit
+   items can have no barcode; the inventory edit form leaves the stored
+   barcode unchanged only when it submits the exact stored value (a
+   preserved padded barcode included), while any other submitted value is an
+   explicit change and is trimmed and validated; the edit
    form's promo checkbox only counts when `promo_present` is sent; a barcode already
    used by another item returns `services.ErrDuplicateBarcode`, shown as a
    toast. Admin form errors use `toastNoSwap` (toast + `HX-Reswap: none`)
