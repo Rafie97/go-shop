@@ -512,9 +512,26 @@ func (h *Handler) InventoryUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	oldItem, err := h.Services.Items.GetByID(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			http.Error(w, "Item not found", http.StatusNotFound)
+			return
+		}
+		http.Error(w, "Failed to load item", http.StatusInternalServerError)
+		return
+	}
+
+	barcode := optionalString(r.PostForm, "barcode")
+	// The edit form sends the stored barcode back on every save. Keep a
+	// preserved padded barcode only when the raw submitted value is exactly
+	// the stored one; anything else is an explicit change and is validated.
+	if barcode != nil && oldItem.Barcode.Valid && firstValue(r.PostForm["barcode"]) == oldItem.Barcode.String {
+		barcode = nil
+	}
 	input := services.UpdateItemInput{
 		Name:      optionalString(r.PostForm, "name"),
-		Barcode:   optionalString(r.PostForm, "barcode"),
+		Barcode:   barcode,
 		Category:  optionalString(r.PostForm, "category"),
 		ImageLink: optionalString(r.PostForm, "image_link"),
 	}
@@ -531,16 +548,6 @@ func (h *Handler) InventoryUpdate(w http.ResponseWriter, r *http.Request) {
 	if _, ok := r.PostForm["promo_present"]; ok {
 		promo := r.PostFormValue("promo") == "on"
 		input.Promo = &promo
-	}
-
-	oldItem, err := h.Services.Items.GetByID(r.Context(), id)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			http.Error(w, "Item not found", http.StatusNotFound)
-			return
-		}
-		http.Error(w, "Failed to load item", http.StatusInternalServerError)
-		return
 	}
 
 	updated, err := h.Services.Items.Update(r.Context(), id, input)
