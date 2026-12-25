@@ -106,9 +106,9 @@ templ ReceiptBody(receipt *services.Receipt, paid bool, canPay bool) {
 	if receipt.OrderNumber > 0 {
 		<h1>{ fmt.Sprintf("Order #%d", receipt.OrderNumber) }</h1>
 		if paid {
-			<p class="receipt-paid">Paid</p>
+			<p id="receipt-payment-status" class="receipt-paid">Paid</p>
 		} else {
-			<p class="receipt-unpaid">Not paid, pay at the till</p>
+			<p id="receipt-payment-status" class="receipt-unpaid">Not paid, pay at the till</p>
 		}
 	} else {
 		<h1>Receipt</h1>
@@ -167,7 +167,7 @@ templ ReceiptBody(receipt *services.Receipt, paid bool, canPay bool) {
 
 	if receipt.OrderNumber > 0 && canPay && !paid {
 		<div id="bitcoin-pay" class="bitcoin-pay">
-			<button class="btn btn-primary btn-lg btn-block" hx-post={ "/partials/orders/" + receipt.ID.String() + "/pay" } hx-target="#bitcoin-pay" hx-swap="innerHTML">
+			<button class="btn btn-primary btn-lg btn-block" hx-post={ "/partials/orders/" + receipt.ID.String() + "/pay" } hx-target="#bitcoin-pay" hx-swap="innerHTML" hx-sync="#bitcoin-pay:replace" hx-disabled-elt="this">
 				Pay with bitcoin
 			</button>
 		</div>

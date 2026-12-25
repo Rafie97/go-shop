@@ -57,6 +57,9 @@ step "Starting headless Chrome and the shop"
 # localhost (a secure context) and the fake camera works.
 MSYS_NO_PATHCONV=1 docker run -d --rm --name "$chrome" --label goshop-test --network "$net" \
 	-p 127.0.0.1::9222 -p 127.0.0.1::8080 \
+	--add-host api.exchange.coinbase.com:127.0.0.1 \
+	--add-host api.coinbase.com:127.0.0.1 \
+	--add-host api.kraken.com:127.0.0.1 \
 	-v "$work_win:/video:ro" \
 	chromedp/headless-shell:latest \
 	--disable-dev-shm-usage --disable-gpu \
@@ -93,6 +96,6 @@ fi
 
 step "Running the browser tests"
 CDP_PORT="$cdp_port" APP_URL="http://localhost:8080" SETUP_CODE="$setup_code" ARTIFACT_DIR="$artifacts_win" \
-	node scripts/browser-tests/run.js
+	DB_CONTAINER="$db" node scripts/browser-tests/run.js
 
 step "Browser checks passed"

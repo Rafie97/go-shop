@@ -6,6 +6,7 @@ const setupFlows = require('./flows-setup');
 const adminFlows = require('./flows-admin');
 const shopperFlows = require('./flows-shopper');
 const authenticatorFlows = require('./flows-authenticator');
+const paymentFlows = require('./flows-payment');
 const { waitForFreshStep } = require('./totp');
 const { runResponsive } = require('./responsive');
 
@@ -76,6 +77,16 @@ async function main() {
 	} else {
 		console.error('Skipping responsive checks: no item was created.');
 		failed++;
+	}
+
+	for (const [name, fn] of [
+		['shopper: bitcoin payment shows paid', () => paymentFlows.paidTransition(page)],
+		['shopper: expired bitcoin invoice still shows paid', () => paymentFlows.expiredThenPaid(page)],
+	]) {
+		await runCheck(name, async () => {
+			page.resetErrors();
+			await fn();
+		});
 	}
 
 	console.log(`\n${passed} passed, ${failed} failed`);
