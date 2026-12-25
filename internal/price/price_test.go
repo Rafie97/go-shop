@@ -3,6 +3,7 @@ package price
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"testing"
 	"time"
@@ -65,11 +66,34 @@ func TestPriceServiceFakeFeedAndCache(t *testing.T) {
 	if got, err := svc.USDPerBTC(ctx); err != nil || got != 100000 {
 		t.Fatalf("cached price = %v, %v", got, err)
 	}
-	// After 60 seconds both sources are fetched again (their Date is 61s old,
-	// still under the 10-minute limit).
+	// After 60 seconds both sources are fetched again (their quotes are 61s
+	// old, still under the 10-minute limit).
 	svc.now = func() time.Time { return base.Add(61 * time.Second) }
+	feed.SetPrices("200000.00", base.Add(61*time.Second))
 	if got, err := svc.USDPerBTC(ctx); err != nil || got != 200000 {
 		t.Fatalf("refreshed price = %v, %v", got, err)
+	}
+}
+
+func TestPriceServiceRefetchesCachedQuotePastMaxAge(t *testing.T) {
+	feed, svc := newFakeService(t, time.Time{})
+	base := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	svc.now = func() time.Time { return base }
+	old := base.Add(-(MaxAge - 30*time.Second))
+	feed.SetCoinbase(200, fakes.CoinbaseBody("100000", old), base)
+	feed.SetKraken(200, fakes.KrakenBody("100000", old), base)
+	ctx := context.Background()
+
+	if got, err := svc.USDPerBTC(ctx); err != nil || got != 100000 {
+		t.Fatalf("first price = %v, %v", got, err)
+	}
+	// 31 seconds later the 60 s cache still holds, but the quote itself has
+	// passed MaxAge, so both sources must be fetched again.
+	svc.now = func() time.Time { return base.Add(31 * time.Second) }
+	feed.SetCoinbase(200, fakes.CoinbaseBody("200000", base.Add(31*time.Second)), base.Add(31*time.Second))
+	feed.SetKraken(200, fakes.KrakenBody("200000", base.Add(31*time.Second)), base.Add(31*time.Second))
+	if got, err := svc.USDPerBTC(ctx); err != nil || got != 200000 {
+		t.Fatalf("refetched price = %v, %v", got, err)
 	}
 }
 
@@ -111,11 +135,11 @@ func TestPriceServiceRefusals(t *testing.T) {
 	t.Run("sources disagree", func(t *testing.T) {
 		feed, svc := newFakeService(t, base)
 		feed.SetPrices("100000", base)
-		feed.SetKraken(200, `{"error":[],"result":{"XXBTZUSD":{"c":["102001"]}}}`, base)
+		feed.SetKraken(200, fakes.KrakenBody("102001", base), base)
 		if _, err := svc.USDPerBTC(ctx); !errors.Is(err, ErrPriceDisagree) {
 			t.Fatalf("disagree err = %v", err)
 		}
-		feed.SetKraken(200, `{"error":[],"result":{"XXBTZUSD":{"c":["102000"]}}}`, base)
+		feed.SetKraken(200, fakes.KrakenBody("102000", base), base)
 		if _, err := svc.USDPerBTC(ctx); err != nil {
 			t.Fatalf("2%% difference should be allowed: %v", err)
 		}
@@ -138,8 +162,8 @@ func TestPriceServiceRefusals(t *testing.T) {
 	})
 	t.Run("newest source chosen", func(t *testing.T) {
 		feed, svc := newFakeService(t, base)
-		feed.SetCoinbase(200, `{"data":{"amount":"100000"}}`, base)
-		feed.SetKraken(200, `{"error":[],"result":{"XXBTZUSD":{"c":["101000"]}}}`, base.Add(time.Minute))
+		feed.SetCoinbase(200, fakes.CoinbaseBody("100000", base), base)
+		feed.SetKraken(200, fakes.KrakenBody("101000", base.Add(time.Minute)), base.Add(time.Minute))
 		if got, err := svc.USDPerBTC(ctx); err != nil || got != 101000 {
 			t.Fatalf("newest price = %v, %v", got, err)
 		}
@@ -154,6 +178,172 @@ func TestPriceServiceRefusals(t *testing.T) {
 		svc.now = func() time.Time { return base.Add(61 * time.Second) }
 		if _, err := svc.USDPerBTC(ctx); err == nil {
 			t.Fatal("stale cache was used when a source was down")
+		}
+	})
+}
+
+func formatUnix(t time.Time) string {
+	return fmt.Sprintf("%d.%09d", t.Unix(), t.Nanosecond())
+}
+
+func TestPriceServiceQuoteFreshness(t *testing.T) {
+	ctx := context.Background()
+	base := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	freshCB := fakes.CoinbaseBody("100000", base)
+	freshKR := fakes.KrakenBody("100000", base)
+
+	for _, tc := range []struct {
+		name    string
+		cb      string
+		kr      string
+		wantErr error
+	}{
+		{
+			"coinbase stale quote with fresh header",
+			fakes.CoinbaseBody("100000", base.Add(-11*time.Minute)),
+			freshKR,
+			ErrPriceStale,
+		},
+		{
+			"kraken stale quote with fresh header",
+			freshCB,
+			fakes.KrakenBody("100000", base.Add(-11*time.Minute)),
+			ErrPriceStale,
+		},
+		{
+			"coinbase missing time",
+			`{"price":"100000"}`,
+			freshKR,
+			ErrPriceUnavailable,
+		},
+		{
+			"coinbase bad time",
+			`{"price":"100000","time":"not-a-time"}`,
+			freshKR,
+			ErrPriceUnavailable,
+		},
+		{
+			"coinbase zero time",
+			`{"price":"100000","time":"0001-01-01T00:00:00Z"}`,
+			freshKR,
+			ErrPriceUnavailable,
+		},
+		{
+			"coinbase epoch time",
+			`{"price":"100000","time":"1970-01-01T00:00:00Z"}`,
+			freshKR,
+			ErrPriceUnavailable,
+		},
+		{
+			"coinbase 3 minutes ahead",
+			fakes.CoinbaseBody("100000", base.Add(3*time.Minute)),
+			freshKR,
+			ErrPriceStale,
+		},
+		{
+			"kraken missing row",
+			freshCB,
+			`{"error":[],"result":{"XXBTZUSD":[]}}`,
+			ErrPriceUnavailable,
+		},
+		{
+			"kraken short row",
+			freshCB,
+			`{"error":[],"result":{"XXBTZUSD":[["100000","0.1"]]}}`,
+			ErrPriceUnavailable,
+		},
+		{
+			"kraken bad time",
+			freshCB,
+			`{"error":[],"result":{"XXBTZUSD":[["100000","0.1","not-a-time","s","l","",1]]}}`,
+			ErrPriceUnavailable,
+		},
+		{
+			"kraken non-finite time",
+			freshCB,
+			`{"error":[],"result":{"XXBTZUSD":[["100000","0.1",NaN,"s","l","",1]]}}`,
+			ErrPriceUnavailable,
+		},
+		{
+			"kraken out of range time",
+			freshCB,
+			`{"error":[],"result":{"XXBTZUSD":[["100000","0.1",1e300,"s","l","",1]]}}`,
+			ErrPriceUnavailable,
+		},
+		{
+			"kraken zero time",
+			freshCB,
+			`{"error":[],"result":{"XXBTZUSD":[["100000","0.1",0,"s","l","",1]]}}`,
+			ErrPriceUnavailable,
+		},
+		{
+			"kraken non-string price",
+			freshCB,
+			`{"error":[],"result":{"XXBTZUSD":[[100000,"0.1",` + `1796000000` + `,"s","l","",1]]}}`,
+			ErrPriceUnavailable,
+		},
+		{
+			"kraken 3 minutes ahead",
+			freshCB,
+			fakes.KrakenBody("100000", base.Add(3*time.Minute)),
+			ErrPriceStale,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			feed, svc := newFakeService(t, base)
+			feed.SetCoinbase(200, tc.cb, base)
+			feed.SetKraken(200, tc.kr, base)
+			_, err := svc.USDPerBTC(ctx)
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("err = %v, want %v", err, tc.wantErr)
+			}
+		})
+	}
+
+	t.Run("kraken uses last trade row", func(t *testing.T) {
+		feed, svc := newFakeService(t, base)
+		body := `{"error":[],"result":{"XXBTZUSD":[["100000","0.1",` +
+			formatUnix(base.Add(-20*time.Minute)) + `,"s","l","",1],["101000","0.1",` +
+			formatUnix(base) + `,"s","l","",2]],"last":"1"}}`
+		feed.SetCoinbase(200, fakes.CoinbaseBody("100000", base.Add(-time.Minute)), base)
+		feed.SetKraken(200, body, base)
+		if got, err := svc.USDPerBTC(ctx); err != nil || got != 101000 {
+			t.Fatalf("last trade price = %v, %v", got, err)
+		}
+	})
+	t.Run("1 minute ahead accepted", func(t *testing.T) {
+		feed, svc := newFakeService(t, base)
+		feed.SetPrices("100000", base.Add(time.Minute))
+		if got, err := svc.USDPerBTC(ctx); err != nil || got != 100000 {
+			t.Fatalf("price = %v, %v", got, err)
+		}
+	})
+	t.Run("exact MaxAge accepted", func(t *testing.T) {
+		feed, svc := newFakeService(t, base)
+		feed.SetPrices("100000", base.Add(-MaxAge))
+		if got, err := svc.USDPerBTC(ctx); err != nil || got != 100000 {
+			t.Fatalf("price = %v, %v", got, err)
+		}
+	})
+	t.Run("one second past MaxAge refused", func(t *testing.T) {
+		feed, svc := newFakeService(t, base)
+		feed.SetPrices("100000", base.Add(-MaxAge-time.Second))
+		if _, err := svc.USDPerBTC(ctx); !errors.Is(err, ErrPriceStale) {
+			t.Fatalf("err = %v, want ErrPriceStale", err)
+		}
+	})
+	t.Run("2 minutes ahead accepted", func(t *testing.T) {
+		feed, svc := newFakeService(t, base)
+		feed.SetPrices("100000", base.Add(2*time.Minute))
+		if got, err := svc.USDPerBTC(ctx); err != nil || got != 100000 {
+			t.Fatalf("price = %v, %v", got, err)
+		}
+	})
+	t.Run("more than 2 minutes ahead refused", func(t *testing.T) {
+		feed, svc := newFakeService(t, base)
+		feed.SetPrices("100000", base.Add(2*time.Minute+time.Second))
+		if _, err := svc.USDPerBTC(ctx); !errors.Is(err, ErrPriceStale) {
+			t.Fatalf("err = %v, want ErrPriceStale", err)
 		}
 	})
 }

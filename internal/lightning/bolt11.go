@@ -4,6 +4,7 @@ package lightning
 
 import (
 	"errors"
+	"math"
 	"math/big"
 	"strings"
 	"time"
@@ -186,7 +187,7 @@ func DecodeInvoice(raw string) (*Invoice, error) {
 				return nil, err
 			}
 			seconds, err := field.readBits(dataBits)
-			if err != nil || seconds > 1<<40 {
+			if err != nil || seconds == 0 || seconds > uint64(math.MaxInt64/int64(time.Second)) {
 				return nil, ErrInvalidInvoice
 			}
 			expiryCount++
