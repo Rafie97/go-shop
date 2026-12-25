@@ -311,6 +311,21 @@ func TestAccountFormsAndPasswordLimit(t *testing.T) {
 		t.Fatalf("password page autocomplete attributes missing (status=%d)", pw.Code)
 	}
 
+	change := url.Values{
+		"current_password": {"not-the-current-password"},
+		"new_password":     {"new-password123"},
+		"confirm_password": {"new-password123"},
+	}
+	changeReq := httptest.NewRequest(http.MethodPost, "/admin/password", strings.NewReader(change.Encode()))
+	changeReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	changeReq.AddCookie(&http.Cookie{Name: "session", Value: session.Token})
+	failedChange := httptest.NewRecorder()
+	r.ServeHTTP(failedChange, changeReq)
+	if failedChange.Code != http.StatusOK ||
+		!strings.Contains(failedChange.Body.String(), "Check your current password or sign in again.") {
+		t.Fatalf("password change failure should tell staff what to try (status=%d)", failedChange.Code)
+	}
+
 	usersPage := get("/admin/users", session.Token)
 	if usersPage.Code != http.StatusOK || !strings.Contains(usersPage.Body.String(), `autocomplete="new-password"`) {
 		t.Fatalf("users page should mark new passwords (status=%d)", usersPage.Code)
