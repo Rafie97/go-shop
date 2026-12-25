@@ -41,7 +41,8 @@ fi
 # Half the CPUs, at least 2, so a second run or the race check has room.
 half=$(($(nproc 2>/dev/null || echo 4) / 2))
 [ "$half" -lt 2 ] && half=2
-lock=".git/goshop-test-generate.lock"
+# Each worktree generates its own files and has its own Git directory.
+lock="$(git rev-parse --absolute-git-dir)/goshop-test-generate.lock"
 
 db="goshop-test-$$"
 cleanup() {
