@@ -16,7 +16,7 @@ func TestCheckDueBacksOffForAbandonedInvoice(t *testing.T) {
 	f := newPaymentFixture(t)
 	ctx := context.Background()
 	orderID := f.createOrder(t, 10)
-	p, err := f.pay.CreateInvoice(ctx, orderID, f.wallet.Address("shop"))
+	p, err := f.pay.CreateInvoice(ctx, orderID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestCheckDueRecordsProofFirstReportedAtHour3(t *testing.T) {
 	f := newPaymentFixture(t)
 	ctx := context.Background()
 	orderID := f.createOrder(t, 10)
-	p, err := f.pay.CreateInvoice(ctx, orderID, f.wallet.Address("shop"))
+	p, err := f.pay.CreateInvoice(ctx, orderID)
 	if err != nil {
 		t.Fatal(err)
 	}

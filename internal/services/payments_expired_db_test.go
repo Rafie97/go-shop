@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-		"github.com/google/uuid"
+	"github.com/google/uuid"
 	"github.com/rafa/go-shop/internal/fakes"
 	"github.com/rafa/go-shop/internal/services"
 )
@@ -16,7 +16,7 @@ func TestExpiredPaymentCountsWhenWalletProvesItLater(t *testing.T) {
 	ctx := context.Background()
 	f.wallet.Set(func(w *fakes.Wallet) { w.Expiry = 5 * time.Second })
 	orderID := f.createOrder(t, 10)
-	p, err := f.pay.CreateInvoice(ctx, orderID, f.wallet.Address("shop"))
+	p, err := f.pay.CreateInvoice(ctx, orderID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func TestCheckDueKeepsCheckingExpiredPaymentsForADay(t *testing.T) {
 	ctx := context.Background()
 	f.wallet.Set(func(w *fakes.Wallet) { w.Expiry = 5 * time.Second })
 	orderID := f.createOrder(t, 10)
-	p, err := f.pay.CreateInvoice(ctx, orderID, f.wallet.Address("shop"))
+	p, err := f.pay.CreateInvoice(ctx, orderID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestCheckDueKeepsCheckingExpiredPaymentsForADay(t *testing.T) {
 
 	// Past 24 hours the poller stops asking.
 	orderB := f.createOrder(t, 10)
-	pB, err := f.pay.CreateInvoice(ctx, orderB, f.wallet.Address("shop"))
+	pB, err := f.pay.CreateInvoice(ctx, orderB)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestExpiredPaymentAlreadyExpiredStaysExpiredWhenUnpaid(t *testing.T) {
 	ctx := context.Background()
 	f.wallet.Set(func(w *fakes.Wallet) { w.Expiry = 5 * time.Second })
 	orderID := f.createOrder(t, 10)
-	p, err := f.pay.CreateInvoice(ctx, orderID, f.wallet.Address("shop"))
+	p, err := f.pay.CreateInvoice(ctx, orderID)
 	if err != nil {
 		t.Fatal(err)
 	}

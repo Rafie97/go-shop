@@ -41,21 +41,12 @@ func (h *Handler) OrderPay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	if !h.Services.Bitcoin.Ready(ctx) {
-		pages.PaymentFallback().Render(ctx, w)
-		return
-	}
 	order, err := h.Services.Orders.Get(ctx, orderID)
 	if err != nil {
 		pages.PaymentFallback().Render(ctx, w)
 		return
 	}
-	settings, err := h.Services.Bitcoin.Get(ctx)
-	if err != nil {
-		pages.PaymentFallback().Render(ctx, w)
-		return
-	}
-	payment, err := h.Services.Payments.CreateInvoice(ctx, orderID, settings.Address)
+	payment, err := h.Services.Payments.CreateInvoice(ctx, orderID)
 	if err != nil {
 		log.Printf("partials: creating invoice for order %s: %v", orderID, err)
 		pages.PaymentFallback().Render(ctx, w)

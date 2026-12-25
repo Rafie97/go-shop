@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rafa/go-shop/internal/auth"
 	"github.com/rafa/go-shop/internal/fakes"
 	"github.com/rafa/go-shop/internal/services"
 )
@@ -14,7 +15,7 @@ func TestStartPollerRecordsPayment(t *testing.T) {
 	f := newPaymentFixture(t)
 	ctx := context.Background()
 	orderID := f.createOrder(t, 10)
-	p, err := f.pay.CreateInvoice(ctx, orderID, f.wallet.Address("shop"))
+	p, err := f.pay.CreateInvoice(ctx, orderID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +54,8 @@ func TestStartPollerRecordsPayment(t *testing.T) {
 func TestOwnerTestInvoice(t *testing.T) {
 	f := newPaymentFixture(t)
 	ctx := context.Background()
-	p, err := f.pay.CreateTestInvoice(ctx, f.wallet.Address("shop"))
+	ownerID := newOwner(t, f.svc, auth.New(f.pool, time.Hour))
+	p, err := f.pay.CreateTestInvoice(ctx, ownerID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +73,7 @@ func TestOwnerTestInvoice(t *testing.T) {
 		f.clock.Now().Add(time.Hour), f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.pay.CreateTestInvoice(ctx, f.wallet.Address("shop")); !errors.Is(err, services.ErrTooManyOpenInvoices) {
+	if _, err := f.pay.CreateTestInvoice(ctx, ownerID); !errors.Is(err, services.ErrTooManyOpenInvoices) {
 		t.Fatalf("test invoice over cap err = %v", err)
 	}
 }

@@ -6,22 +6,24 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rafa/go-shop/internal/auth"
 	"github.com/rafa/go-shop/internal/fakes"
 	"github.com/rafa/go-shop/internal/services"
 )
 
 func TestReUsedAddressNeedsANewTestPayment(t *testing.T) {
-	f := newPaymentFixture(t)
+	f := newPaymentFixtureBitcoinOff(t)
 	ctx := context.Background()
+	ownerID := newOwner(t, f.svc, auth.New(f.pool, time.Hour))
 	b := f.svc.Bitcoin
 	b.Now = f.clock.Now
 	first := f.wallet.Address("shop")
 	second := f.wallet.Address("other")
 
-	if _, err := b.SetAddress(ctx, first); err != nil {
+	if _, err := b.SetAddress(ctx, ownerID, first); err != nil {
 		t.Fatal(err)
 	}
-	test, err := f.pay.CreateTestInvoice(ctx, first)
+	test, err := f.pay.CreateTestInvoice(ctx, ownerID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,20 +32,20 @@ func TestReUsedAddressNeedsANewTestPayment(t *testing.T) {
 	if err != nil || paid.Status != services.PaymentPaid {
 		t.Fatalf("test payment = %+v, %v", paid, err)
 	}
-	if err := b.ConfirmTest(ctx, paid); err != nil {
+	if err := b.ConfirmTest(ctx, ownerID, paid); err != nil {
 		t.Fatalf("first ConfirmTest: %v", err)
 	}
 
 	// Change away and back again.
 	f.clock.Advance(time.Minute)
-	if _, err := b.SetAddress(ctx, second); err != nil {
+	if _, err := b.SetAddress(ctx, ownerID, second); err != nil {
 		t.Fatal(err)
 	}
 	f.clock.Advance(time.Minute)
-	if _, err := b.SetAddress(ctx, first); err != nil {
+	if _, err := b.SetAddress(ctx, ownerID, first); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.ConfirmTest(ctx, paid); !errors.Is(err, services.ErrBitcoinTestPayment) {
+	if err := b.ConfirmTest(ctx, ownerID, paid); !errors.Is(err, services.ErrBitcoinTestPayment) {
 		t.Fatalf("old paid test invoice after re-adding the address err = %v, want ErrBitcoinTestPayment", err)
 	}
 	settings, _ := b.Get(ctx)
@@ -53,7 +55,7 @@ func TestReUsedAddressNeedsANewTestPayment(t *testing.T) {
 
 	// A test invoice made after the address was saved confirms it.
 	f.clock.Advance(time.Minute)
-	fresh, err := f.pay.CreateTestInvoice(ctx, first)
+	fresh, err := f.pay.CreateTestInvoice(ctx, ownerID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +63,7 @@ func TestReUsedAddressNeedsANewTestPayment(t *testing.T) {
 	if err != nil || paidFresh.Status != services.PaymentPaid {
 		t.Fatalf("fresh test payment = %+v, %v", paidFresh, err)
 	}
-	if err := b.ConfirmTest(ctx, paidFresh); err != nil {
+	if err := b.ConfirmTest(ctx, ownerID, paidFresh); err != nil {
 		t.Fatalf("ConfirmTest with a fresh invoice: %v", err)
 	}
 	if settings, _ := b.Get(ctx); !settings.Verified || !settings.Enabled {

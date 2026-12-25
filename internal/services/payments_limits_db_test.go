@@ -14,7 +14,6 @@ import (
 func TestInvoiceLimitsUnderConcurrency(t *testing.T) {
 	f := newPaymentFixture(t)
 	ctx := context.Background()
-	address := f.wallet.Address("shop")
 	orderIDs := make([]uuid.UUID, 5)
 	for i := range orderIDs {
 		orderIDs[i] = f.createOrder(t, 1)
@@ -35,7 +34,7 @@ func TestInvoiceLimitsUnderConcurrency(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			<-start
-			_, err := f.pay.CreateInvoice(ctx, orderIDs[i%len(orderIDs)], address)
+			_, err := f.pay.CreateInvoice(ctx, orderIDs[i%len(orderIDs)])
 			errs <- err
 		}(i)
 	}
@@ -84,7 +83,6 @@ func TestMaxInvoicesPerOrderUnderConcurrency(t *testing.T) {
 		orderID, f.clock.Now().Add(time.Hour), f.clock.Now().Add(-6*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	address := f.wallet.Address("shop")
 	before := f.wallet.Invoices()
 
 	start := make(chan struct{})
@@ -95,7 +93,7 @@ func TestMaxInvoicesPerOrderUnderConcurrency(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			_, err := f.pay.CreateInvoice(ctx, orderID, address)
+			_, err := f.pay.CreateInvoice(ctx, orderID)
 			errs <- err
 		}()
 	}

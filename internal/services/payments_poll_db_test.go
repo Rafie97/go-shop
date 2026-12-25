@@ -14,7 +14,7 @@ func TestCheckPaymentConcurrentCountsOnce(t *testing.T) {
 	f := newPaymentFixture(t)
 	ctx := context.Background()
 	orderID := f.createOrder(t, 10)
-	p, err := f.pay.CreateInvoice(ctx, orderID, f.wallet.Address("shop"))
+	p, err := f.pay.CreateInvoice(ctx, orderID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,13 +54,13 @@ func TestCheckPaymentAfterRestartAndCheckDue(t *testing.T) {
 	ctx := context.Background()
 
 	orderA := f.createOrder(t, 10)
-	pA, err := f.pay.CreateInvoice(ctx, orderA, f.wallet.Address("shop"))
+	pA, err := f.pay.CreateInvoice(ctx, orderA)
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.clock.Advance(6 * time.Minute)
 	orderB := f.createOrder(t, 10)
-	pB, err := f.pay.CreateInvoice(ctx, orderB, f.wallet.Address("shop"))
+	pB, err := f.pay.CreateInvoice(ctx, orderB)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestCheckPaymentAfterRestartAndCheckDue(t *testing.T) {
 	}
 
 	orderC := f.createOrder(t, 10)
-	pC, err := f.pay.CreateInvoice(ctx, orderC, f.wallet.Address("shop"))
+	pC, err := f.pay.CreateInvoice(ctx, orderC)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestCheckPaymentAfterRestartAndCheckDue(t *testing.T) {
 	}
 
 	orderD := f.createOrder(t, 10)
-	pD, err := f.pay.CreateInvoice(ctx, orderD, f.wallet.Address("shop"))
+	pD, err := f.pay.CreateInvoice(ctx, orderD)
 	if err != nil {
 		t.Fatal(err)
 	}

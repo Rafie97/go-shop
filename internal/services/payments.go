@@ -95,13 +95,6 @@ func payableOrder(o *Order, now time.Time) error {
 	return nil
 }
 
-func (s *PaymentsService) reusablePayment(ctx context.Context, orderID uuid.UUID, now time.Time) (*Payment, error) {
-	return scanPayment(s.pool.QueryRow(ctx,
-		`SELECT `+paymentColumns+` FROM payments
-		 WHERE order_id = $1 AND status = 'pending' AND created_at > $2 AND expires_at > $2
-		 ORDER BY created_at DESC LIMIT 1`, orderID, now.Add(-InvoiceReuseWindow)))
-}
-
 func (s *PaymentsService) GetPayment(ctx context.Context, id uuid.UUID) (*Payment, error) {
 	return scanPayment(s.pool.QueryRow(ctx, `SELECT `+paymentColumns+` FROM payments WHERE id = $1`, id))
 }

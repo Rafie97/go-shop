@@ -43,7 +43,7 @@ type paymentFixture struct {
 	pool   *pgxpool.Pool
 }
 
-func newPaymentFixture(t *testing.T) *paymentFixture {
+func newPaymentFixtureBitcoinOff(t *testing.T) *paymentFixture {
 	t.Helper()
 	pool := testdb.New(t)
 	wallet := fakes.NewWallet()
@@ -60,7 +60,25 @@ func newPaymentFixture(t *testing.T) *paymentFixture {
 	pay.Now = clock.Now
 	svc := services.New(pool)
 	svc.Payments = pay
+	svc.Bitcoin.Now = clock.Now
 	return &paymentFixture{svc: svc, pay: pay, wallet: wallet, feed: feed, clock: clock, pool: pool}
+}
+
+func newPaymentFixture(t *testing.T) *paymentFixture {
+	t.Helper()
+	f := newPaymentFixtureBitcoinOff(t)
+	at := f.clock.Now().UTC().Truncate(time.Microsecond)
+	if _, err := f.pool.Exec(context.Background(), `
+		INSERT INTO app_settings (key, value, updated_at) VALUES
+			('bitcoin_address', $1, NOW()),
+			('bitcoin_address_at', $2, NOW()),
+			('bitcoin_verified', '1', NOW()),
+			('bitcoin_enabled', '1', NOW()),
+			('bitcoin_verified_at', $3, NOW())`,
+		f.wallet.Address("shop"), at.Format(time.RFC3339Nano), at.UTC().Format(time.RFC3339)); err != nil {
+		t.Fatal(err)
+	}
+	return f
 }
 
 func (f *paymentFixture) createOrder(t *testing.T, amount float64) uuid.UUID {
@@ -84,9 +102,7 @@ func TestCreateInvoicePricesAndReuses(t *testing.T) {
 	f := newPaymentFixture(t)
 	ctx := context.Background()
 	orderID := f.createOrder(t, 10.00)
-	address := f.wallet.Address("shop")
-
-	p, err := f.pay.CreateInvoice(ctx, orderID, address)
+	p, err := f.pay.CreateInvoice(ctx, orderID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +110,7 @@ func TestCreateInvoicePricesAndReuses(t *testing.T) {
 		p.OrderID == nil || *p.OrderID != orderID || p.Invoice == "" || p.VerifyURL == "" {
 		t.Fatalf("payment = %+v", p)
 	}
-	again, err := f.pay.CreateInvoice(ctx, orderID, address)
+	again, err := f.pay.CreateInvoice(ctx, orderID)
 	if err != nil || again.ID != p.ID || again.Invoice != p.Invoice {
 		t.Fatalf("reuse = %+v, %v", again, err)
 	}
@@ -103,7 +119,7 @@ func TestCreateInvoicePricesAndReuses(t *testing.T) {
 	}
 
 	f.clock.Advance(6 * time.Minute)
-	next, err := f.pay.CreateInvoice(ctx, orderID, address)
+	next, err := f.pay.CreateInvoice(ctx, orderID)
 	if err != nil || next.ID == p.ID {
 		t.Fatalf("invoice after reuse window = %+v, %v", next, err)
 	}
@@ -112,12 +128,12 @@ func TestCreateInvoicePricesAndReuses(t *testing.T) {
 	}
 	for i := 0; i < 3; i++ {
 		f.clock.Advance(6 * time.Minute)
-		if _, err := f.pay.CreateInvoice(ctx, orderID, address); err != nil {
+		if _, err := f.pay.CreateInvoice(ctx, orderID); err != nil {
 			t.Fatalf("invoice %d: %v", i+3, err)
 		}
 	}
 	f.clock.Advance(6 * time.Minute)
-	if _, err := f.pay.CreateInvoice(ctx, orderID, address); !errors.Is(err, services.ErrInvoiceLimitPerOrder) {
+	if _, err := f.pay.CreateInvoice(ctx, orderID); !errors.Is(err, services.ErrInvoiceLimitPerOrder) {
 		t.Fatalf("sixth invoice err = %v", err)
 	}
 	if f.wallet.Invoices() != 5 {

@@ -2,10 +2,13 @@ package services
 
 import (
 	"context"
+	"errors"
+	"log"
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5"
+	"github.com/google/uuid"
+	"github.com/rafa/go-shop/internal/auth"
 	"github.com/rafa/go-shop/internal/lightning"
 )
 
@@ -13,7 +16,7 @@ import (
 // payment before shoppers see "Pay with bitcoin" again; replacing a verified
 // address starts the 7-day admin banner. Re-submitting the same verified
 // address changes nothing.
-func (s *BitcoinService) SetAddress(ctx context.Context, address string) (*BitcoinSettings, error) {
+func (s *BitcoinService) SetAddress(ctx context.Context, actorID uuid.UUID, address string) (*BitcoinSettings, error) {
 	address = strings.TrimSpace(address)
 	if _, err := lightning.AddressURL(address, "https"); err != nil {
 		return nil, ErrBitcoinAddress
@@ -23,6 +26,13 @@ func (s *BitcoinService) SetAddress(ctx context.Context, address string) (*Bitco
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('go-shop-staff'))`); err != nil {
+		return nil, err
+	}
+	actor, err := requireOwnerTx(ctx, tx, actorID)
+	if err != nil {
+		return nil, err
+	}
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('go-shop-bitcoin'))`); err != nil {
 		return nil, err
 	}
@@ -53,6 +63,16 @@ func (s *BitcoinService) SetAddress(ctx context.Context, address string) (*Bitco
 			return nil, err
 		}
 	}
+	action := ActivityBitcoinAddressSet
+	if current.Address != "" {
+		action = ActivityBitcoinAddressChanged
+	}
+	if err := recordActivity(ctx, tx, ActivityEntryInput{
+		ActorID: actor.ID, ActorUsername: actor.Username,
+		Action: action, Target: "bitcoin", OldValue: current.Address, NewValue: address,
+	}); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
@@ -62,7 +82,7 @@ func (s *BitcoinService) SetAddress(ctx context.Context, address string) (*Bitco
 // ConfirmTest records that the owner says the test payment arrived. The
 // payment must be a paid test invoice (no order) for the current address.
 // Bitcoin is then on: the verified address passed its test.
-func (s *BitcoinService) ConfirmTest(ctx context.Context, payment *Payment) error {
+func (s *BitcoinService) ConfirmTest(ctx context.Context, actorID uuid.UUID, payment *Payment) error {
 	if payment == nil || payment.OrderID != nil || payment.Status != PaymentPaid {
 		return ErrBitcoinTestPayment
 	}
@@ -71,6 +91,13 @@ func (s *BitcoinService) ConfirmTest(ctx context.Context, payment *Payment) erro
 		return err
 	}
 	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('go-shop-staff'))`); err != nil {
+		return err
+	}
+	actor, err := requireOwnerTx(ctx, tx, actorID)
+	if err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('go-shop-bitcoin'))`); err != nil {
 		return err
 	}
@@ -96,25 +123,82 @@ func (s *BitcoinService) ConfirmTest(ctx context.Context, payment *Payment) erro
 	if err := setSetting(ctx, tx, settingBitcoinVerifiedAt, now.UTC().Format(time.RFC3339)); err != nil {
 		return err
 	}
+	if err := recordActivity(ctx, tx, ActivityEntryInput{
+		ActorID: actor.ID, ActorUsername: actor.Username,
+		Action: ActivityBitcoinTest, Target: "bitcoin", NewValue: payment.Address,
+	}); err != nil {
+		return err
+	}
 	return tx.Commit(ctx)
 }
 
+var errBitcoinOffAudit = errors.New("recording the emergency stop failed")
+
 // EmergencyOff turns bitcoin off at once, keeping the address and its test.
-func (s *BitcoinService) EmergencyOff(ctx context.Context) error {
-	_, err := s.pool.Exec(ctx, `
-		INSERT INTO app_settings (key, value, updated_at) VALUES ($1, '0', NOW())
-		ON CONFLICT (key) DO UPDATE SET value = '0', updated_at = NOW()`, settingBitcoinEnabled)
+// When the audit entry cannot be written, the stop still turns bitcoin off
+// after re-checking the actor's permission, so an audit problem never keeps
+// shoppers paying by bitcoin.
+func (s *BitcoinService) EmergencyOff(ctx context.Context, actorID uuid.UUID) error {
+	err := s.emergencyOffTx(ctx, actorID, true)
+	if errors.Is(err, errBitcoinOffAudit) {
+		return s.emergencyOffTx(ctx, actorID, false)
+	}
 	return err
 }
 
-// TurnOn turns bitcoin back on after an emergency stop. The address must have
-// passed its test.
-func (s *BitcoinService) TurnOn(ctx context.Context) error {
+func (s *BitcoinService) emergencyOffTx(ctx context.Context, actorID uuid.UUID, audit bool) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('go-shop-staff'))`); err != nil {
+		return err
+	}
+	actor, err := loadActorTx(ctx, tx, actorID)
+	if err != nil {
+		return err
+	}
+	if !auth.HasPermission(actor.IsOwner, actor.Perms, auth.PermBitcoinOff) {
+		return ErrForbidden
+	}
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('go-shop-bitcoin'))`); err != nil {
+		return err
+	}
+	if _, err := readBitcoinRows(ctx, tx); err != nil {
+		return err
+	}
+	if err := setSetting(ctx, tx, settingBitcoinEnabled, "0"); err != nil {
+		return err
+	}
+	if audit {
+		if err := recordActivity(ctx, tx, ActivityEntryInput{
+			ActorID: actor.ID, ActorUsername: actor.Username,
+			Action: ActivityBitcoinOff, Target: "bitcoin",
+		}); err != nil {
+			_ = tx.Rollback(ctx)
+			log.Printf("services: logging bitcoin emergency stop: %v", err)
+			return errBitcoinOffAudit
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+// TurnOn turns bitcoin back on after an emergency stop. The address must have
+// passed its test.
+func (s *BitcoinService) TurnOn(ctx context.Context, actorID uuid.UUID) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('go-shop-staff'))`); err != nil {
+		return err
+	}
+	actor, err := requireOwnerTx(ctx, tx, actorID)
+	if err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('go-shop-bitcoin'))`); err != nil {
 		return err
 	}
@@ -122,14 +206,17 @@ func (s *BitcoinService) TurnOn(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if current.Address == "" || !current.Verified {
+	if current.Address == "" || current.AddressAt == nil || !current.Verified {
 		return ErrBitcoinNotTested
 	}
 	if err := setSetting(ctx, tx, settingBitcoinEnabled, "1"); err != nil {
 		return err
 	}
+	if err := recordActivity(ctx, tx, ActivityEntryInput{
+		ActorID: actor.ID, ActorUsername: actor.Username,
+		Action: ActivityBitcoinOn, Target: "bitcoin",
+	}); err != nil {
+		return err
+	}
 	return tx.Commit(ctx)
 }
-
-var _ = time.Now
-var _ = pgx.ErrNoRows
