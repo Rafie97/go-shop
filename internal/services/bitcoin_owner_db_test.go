@@ -280,6 +280,66 @@ func TestCreateTestInvoiceRechecksOwnership(t *testing.T) {
 	}
 }
 
+func TestSetAddressChecksOwnerBeforeAddressValidation(t *testing.T) {
+	f := newPaymentFixtureBitcoinOff(t)
+	ctx := context.Background()
+	ownerID := newOwner(t, f.svc, auth.New(f.pool, time.Hour))
+	staff, err := f.svc.Users.CreateStaff(ctx, ownerID, services.CreateStaffInput{
+		Username: "staff1", Password: "password123", Name: "Staff", RoleID: auth.RoleManagerID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := snapshotSettings(t, f)
+	beforeActions := activityActions(t, f.pool)
+	if _, err := f.svc.Bitcoin.SetAddress(ctx, staff.ID, "not an address"); !errors.Is(err, services.ErrOwnerOnly) {
+		t.Fatalf("SetAddress by non-owner with bad address err = %v, want ErrOwnerOnly", err)
+	}
+	if after := snapshotSettings(t, f); !sameSettings(before, after) {
+		t.Fatalf("rejected address changed settings: %+v -> %+v", before, after)
+	}
+	if countRows(t, f.pool, "payments") != 0 {
+		t.Fatal("rejected address created a payment")
+	}
+	if actions := activityActions(t, f.pool); actions != beforeActions {
+		t.Fatalf("rejected address changed activity from %q to %q", beforeActions, actions)
+	}
+}
+
+func TestRequireOwnerChecksCurrentState(t *testing.T) {
+	f := newPaymentFixtureBitcoinOff(t)
+	ctx := context.Background()
+	ownerID := newOwner(t, f.svc, auth.New(f.pool, time.Hour))
+	other := createOtherStaff(t, f, ownerID)
+	if err := f.svc.Bitcoin.RequireOwner(ctx, ownerID); err != nil {
+		t.Fatalf("RequireOwner(current owner) = %v", err)
+	}
+	if err := f.svc.Bitcoin.RequireOwner(ctx, other); !errors.Is(err, services.ErrOwnerOnly) {
+		t.Fatalf("RequireOwner(non-owner) = %v, want ErrOwnerOnly", err)
+	}
+	if _, err := f.pool.Exec(ctx, `UPDATE users SET is_owner = FALSE WHERE id = $1`, ownerID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `UPDATE users SET is_owner = TRUE WHERE id = $1`, other); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.Bitcoin.RequireOwner(ctx, ownerID); !errors.Is(err, services.ErrOwnerOnly) {
+		t.Fatalf("RequireOwner(former owner) = %v, want ErrOwnerOnly", err)
+	}
+	if err := f.svc.Bitcoin.RequireOwner(ctx, other); err != nil {
+		t.Fatalf("RequireOwner(new owner) = %v", err)
+	}
+	if _, err := f.pool.Exec(ctx, `UPDATE users SET disabled = TRUE WHERE id = $1`, other); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.Bitcoin.RequireOwner(ctx, other); !errors.Is(err, services.ErrForbidden) {
+		t.Fatalf("RequireOwner(disabled owner) = %v, want ErrForbidden", err)
+	}
+	if err := f.svc.Bitcoin.RequireOwner(ctx, uuid.New()); !errors.Is(err, services.ErrForbidden) {
+		t.Fatalf("RequireOwner(unknown) = %v, want ErrForbidden", err)
+	}
+}
+
 func TestEmergencyOffRequiresCurrentPermission(t *testing.T) {
 	f := newPaymentFixture(t)
 	ctx := context.Background()

@@ -8,9 +8,29 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/rafa/go-shop/internal/auth"
 	"github.com/rafa/go-shop/internal/lightning"
 )
+
+// RequireOwner checks whether actorID is currently an enabled owner. It is
+// used before reading a test payment or rendering a page for an owner action;
+// the write itself checks ownership again inside its transaction.
+func (s *BitcoinService) RequireOwner(ctx context.Context, actorID uuid.UUID) error {
+	var isOwner bool
+	err := s.pool.QueryRow(ctx,
+		`SELECT is_owner FROM users WHERE id = $1 AND NOT disabled`, actorID).Scan(&isOwner)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrForbidden
+	}
+	if err != nil {
+		return err
+	}
+	if !isOwner {
+		return ErrOwnerOnly
+	}
+	return nil
+}
 
 // SetAddress stores a new Lightning address. The address must pass a new test
 // payment before shoppers see "Pay with bitcoin" again; replacing a verified
@@ -18,9 +38,6 @@ import (
 // address changes nothing.
 func (s *BitcoinService) SetAddress(ctx context.Context, actorID uuid.UUID, address string) (*BitcoinSettings, error) {
 	address = strings.TrimSpace(address)
-	if _, err := lightning.AddressURL(address, "https"); err != nil {
-		return nil, ErrBitcoinAddress
-	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -32,6 +49,9 @@ func (s *BitcoinService) SetAddress(ctx context.Context, actorID uuid.UUID, addr
 	actor, err := requireOwnerTx(ctx, tx, actorID)
 	if err != nil {
 		return nil, err
+	}
+	if _, err := lightning.AddressURL(address, "https"); err != nil {
+		return nil, ErrBitcoinAddress
 	}
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('go-shop-bitcoin'))`); err != nil {
 		return nil, err
