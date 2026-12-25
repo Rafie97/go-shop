@@ -104,6 +104,9 @@ func (s *PaymentsService) CreateInvoice(ctx context.Context, orderID uuid.UUID) 
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
+	if err := s.reconcilePrevious(ctx, orderID); err != nil {
+		return nil, err
+	}
 
 	perBTC, err := s.Prices.USDPerBTC(ctx)
 	if err != nil {

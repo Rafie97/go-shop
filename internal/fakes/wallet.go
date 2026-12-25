@@ -42,6 +42,9 @@ type Wallet struct {
 	// OnInvoice runs without the wallet mutex just before /callback answers,
 	// so a test can change settings while an invoice is being made.
 	OnInvoice func()
+	// HoldVerify optionally returns a channel that /verify waits on before it
+	// answers, or the request's context ends.
+	HoldVerify func(hashHex string) <-chan struct{}
 
 	invoices map[string]*walletInvoice
 }
@@ -160,8 +163,18 @@ func (w *Wallet) handle(rw http.ResponseWriter, r *http.Request) {
 		w.mu.Lock()
 		inv := w.invoices[hashHex]
 		mode, settled := w.VerifyMode, w.Settled
+		hold := w.HoldVerify
 		w.VerifyCalls++
 		w.mu.Unlock()
+		if hold != nil {
+			if ch := hold(hashHex); ch != nil {
+				select {
+				case <-ch:
+				case <-r.Context().Done():
+					return
+				}
+			}
+		}
 		if inv == nil || mode == "error" {
 			w.writeJSON(rw, map[string]any{"status": "ERROR", "reason": "Not found"})
 			return

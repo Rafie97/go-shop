@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -26,10 +27,11 @@ const (
 )
 
 var (
-	ErrPaymentNotFound      = errors.New("payment not found")
-	ErrOrderNotPayable      = errors.New("order cannot be paid")
-	ErrInvoiceLimitPerOrder = errors.New("too many invoices for this order")
-	ErrTooManyOpenInvoices  = errors.New("too many unpaid invoices")
+	ErrPaymentNotFound          = errors.New("payment not found")
+	ErrOrderNotPayable          = errors.New("order cannot be paid")
+	ErrInvoiceLimitPerOrder     = errors.New("too many invoices for this order")
+	ErrTooManyOpenInvoices      = errors.New("too many unpaid invoices")
+	ErrPreviousInvoiceUnchecked = errors.New("the previous invoice could not be checked")
 )
 
 // Payment is one Lightning invoice. OrderID is nil for the owner's test.
@@ -57,6 +59,9 @@ type PaymentsService struct {
 	Now      func() time.Time
 	PollFast time.Duration
 	PollSlow time.Duration
+
+	checkMu sync.Mutex
+	checks  map[uuid.UUID]*paymentCheck
 }
 
 func NewPaymentsService(pool *pgxpool.Pool, wallet *lightning.Client, prices *price.Service) *PaymentsService {

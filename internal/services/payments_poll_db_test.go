@@ -58,7 +58,7 @@ func TestCheckPaymentAfterRestartAndCheckDue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.clock.Advance(6 * time.Minute)
+	f.clock.Advance(services.PollFastAge + time.Minute)
 	orderB := f.createOrder(t, 10)
 	pB, err := f.pay.CreateInvoice(ctx, orderB)
 	if err != nil {
@@ -87,25 +87,42 @@ func TestCheckPaymentAfterRestartAndCheckDue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.clock.Advance(6 * time.Minute)
+	f.clock.Advance(services.PollFastAge + time.Minute)
 	restarted := services.NewPaymentsService(f.pool, f.pay.Wallet, f.pay.Prices)
 	restarted.Now = f.clock.Now
 	if got, err := restarted.CheckPayment(ctx, pC.ID); err != nil || got.Status != services.PaymentPaid {
 		t.Fatalf("restarted check = %+v, %v", got, err)
 	}
 
+	f.wallet.Set(func(w *fakes.Wallet) { w.Settled = false })
+	orderE := f.createOrder(t, 10)
+	pE, err := f.pay.CreateInvoice(ctx, orderE)
+	if err != nil {
+		t.Fatal(err)
+	}
 	old := f.clock.Now().Add(-25 * time.Hour)
 	if _, err := f.pool.Exec(ctx, `
-		INSERT INTO payments (address, payment_hash, invoice, verify_url, amount_sat, usd_per_btc, status, expires_at, created_at)
-		VALUES ('a', 'very-old', 'pr', 'v', 1000, 0, 'pending', $1, $2)`, old.Add(time.Hour), old); err != nil {
+		UPDATE payments SET created_at = $2, expires_at = $3 WHERE id = $1`,
+		pE.ID, old, old.Add(time.Hour)); err != nil {
 		t.Fatal(err)
+	}
+	calls := f.wallet.Calls()
+	if err := f.pay.CheckDue(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if f.wallet.Calls() != calls+1 {
+		t.Fatalf("final checks for the 25-hour row = %d, want 1", f.wallet.Calls()-calls)
+	}
+	var status string
+	var finalChecked *time.Time
+	if err := f.pool.QueryRow(ctx, `SELECT status, final_checked_at FROM payments WHERE id = $1`, pE.ID).Scan(&status, &finalChecked); err != nil || status != services.PaymentExpired || finalChecked == nil {
+		t.Fatalf("very old payment = status %q final_checked_at %v, %v", status, finalChecked, err)
 	}
 	if err := f.pay.CheckDue(ctx, true); err != nil {
 		t.Fatal(err)
 	}
-	var status string
-	if err := f.pool.QueryRow(ctx, `SELECT status FROM payments WHERE payment_hash = 'very-old'`).Scan(&status); err != nil || status != services.PaymentPending {
-		t.Fatalf("very old payment status = %q, %v", status, err)
+	if f.wallet.Calls() != calls+1 {
+		t.Fatal("the row was checked again after its final answer")
 	}
 
 	orderD := f.createOrder(t, 10)

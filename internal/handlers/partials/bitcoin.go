@@ -1,6 +1,7 @@
 package partials
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"log"
@@ -17,10 +18,6 @@ import (
 // paymentVisibleFor is how long the shopper sees an invoice before the page
 // hides it and offers "Get a new code".
 const paymentVisibleFor = 5 * time.Minute
-
-// paymentLateFor is how long a shopper can wait after the invoice is hidden
-// for a payment already on its way to be recorded.
-const paymentLateFor = 7 * time.Minute
 
 // invoiceQRDataURL draws the invoice as a QR code for the shopper's screen.
 func invoiceQRDataURL(invoice string) string {
@@ -40,19 +37,24 @@ func (h *Handler) OrderPay(w http.ResponseWriter, r *http.Request) {
 		pages.PaymentFallback().Render(r.Context(), w)
 		return
 	}
-	ctx := r.Context()
-	order, err := h.Services.Orders.Get(ctx, orderID)
+	order, err := h.Services.Orders.Get(r.Context(), orderID)
 	if err != nil {
-		pages.PaymentFallback().Render(ctx, w)
+		pages.PaymentFallback().Render(r.Context(), w)
 		return
 	}
-	payment, err := h.Services.Payments.CreateInvoice(ctx, orderID)
+	createCtx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+	payment, err := h.Services.Payments.CreateInvoice(createCtx, orderID)
+	cancel()
 	if err != nil {
 		log.Printf("partials: creating invoice for order %s: %v", orderID, err)
-		pages.PaymentFallback().Render(ctx, w)
+		if current, getErr := h.Services.Orders.Get(r.Context(), orderID); getErr == nil && current.PaidAt != nil {
+			pages.PaymentPaid(current.ID.String(), current.PaidSat).Render(r.Context(), w)
+			return
+		}
+		pages.PaymentFallback().Render(r.Context(), w)
 		return
 	}
-	pages.PaymentPending(paymentView(order, payment)).Render(ctx, w)
+	pages.PaymentPending(paymentView(order, payment)).Render(r.Context(), w)
 }
 
 func paymentView(order *services.Order, payment *services.Payment) pages.PaymentView {
@@ -141,7 +143,7 @@ func (h *Handler) OrderPayment(w http.ResponseWriter, r *http.Request) {
 		pages.PaymentWaiting(statusURL).Render(ctx, w)
 		return
 	}
-	young := now.Sub(payment.CreatedAt) < paymentLateFor
+	young := now.Sub(payment.CreatedAt) < services.PollFastAge
 	if late {
 		if young {
 			pages.PaymentLateCheck(lateURL).Render(ctx, w)

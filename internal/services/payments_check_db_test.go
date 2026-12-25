@@ -49,11 +49,13 @@ func TestCheckPaymentProofIdempotenceAndOverpaid(t *testing.T) {
 
 	// A second invoice for the same order exists before the first is paid.
 	f.clock.Advance(6 * time.Minute)
+	f.wallet.Set(func(w *fakes.Wallet) { w.Settled = false })
 	p2, err := f.pay.CreateInvoice(ctx, orderID)
 	if err != nil || p2.ID == p1.ID {
 		t.Fatalf("second invoice = %+v, %v", p2, err)
 	}
 
+	f.wallet.Set(func(w *fakes.Wallet) { w.Settled = true })
 	paid, err := f.pay.CheckPayment(ctx, p1.ID)
 	if err != nil || paid.Status != services.PaymentPaid || paid.PaidAt == nil {
 		t.Fatalf("paid = %+v, %v", paid, err)

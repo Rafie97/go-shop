@@ -608,6 +608,7 @@ func verifyAddress(t *testing.T, f *paymentFixture, ownerID uuid.UUID, address s
 	if err := f.svc.Bitcoin.ConfirmTest(ctx, ownerID, paid); err != nil {
 		t.Fatalf("ConfirmTest(%q): %v", address, err)
 	}
+	f.wallet.Set(func(w *fakes.Wallet) { w.Settled = false })
 }
 
 func TestNewAddressDoesNotReuseOldWalletInvoice(t *testing.T) {

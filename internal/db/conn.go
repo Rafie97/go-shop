@@ -331,9 +331,11 @@ func runMigrationStatements(pool *pgxpool.Pool) error {
 			expires_at TIMESTAMPTZ NOT NULL,
 			paid_at TIMESTAMPTZ,
 			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-			checked_at TIMESTAMPTZ
+			checked_at TIMESTAMPTZ,
+			final_checked_at TIMESTAMPTZ
 		)`,
 		`ALTER TABLE payments ADD COLUMN IF NOT EXISTS checked_at TIMESTAMPTZ`,
+		`ALTER TABLE payments ADD COLUMN IF NOT EXISTS final_checked_at TIMESTAMPTZ`,
 		`CREATE INDEX IF NOT EXISTS idx_payments_order ON payments(order_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_payments_pending ON payments(status, created_at)`,
 	}
