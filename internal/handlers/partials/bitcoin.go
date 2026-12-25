@@ -51,6 +51,22 @@ func (h *Handler) OrderPay(w http.ResponseWriter, r *http.Request) {
 			pages.PaymentPaid(current.ID.String(), current.PaidSat).Render(r.Context(), w)
 			return
 		}
+		if errors.Is(err, services.ErrPreviousInvoiceUnchecked) {
+			statusURL := ""
+			if payments, listErr := h.Services.Payments.PaymentsForOrder(r.Context(), orderID); listErr == nil && len(payments) > 0 {
+				last := payments[len(payments)-1]
+				for _, p := range payments {
+					if p.CreatedAt.After(last.CreatedAt) {
+						last = p
+					}
+				}
+				if time.Now().Sub(last.CreatedAt) < services.PollFastAge {
+					statusURL = "/partials/orders/" + orderID.String() + "/payment?payment_id=" + last.ID.String() + "&late=1"
+				}
+			}
+			pages.PaymentUnchecked(statusURL).Render(r.Context(), w)
+			return
+		}
 		pages.PaymentFallback().Render(r.Context(), w)
 		return
 	}
@@ -140,7 +156,11 @@ func (h *Handler) OrderPayment(w http.ResponseWriter, r *http.Request) {
 		now.Sub(payment.CreatedAt) >= paymentVisibleFor ||
 		!now.Before(payment.ExpiresAt)
 	if !hidden {
-		pages.PaymentWaiting(statusURL).Render(ctx, w)
+		waitURL := statusURL
+		if late {
+			waitURL = lateURL
+		}
+		pages.PaymentWaiting(waitURL).Render(ctx, w)
 		return
 	}
 	young := now.Sub(payment.CreatedAt) < services.PollFastAge

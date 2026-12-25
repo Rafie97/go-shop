@@ -80,8 +80,16 @@ func TestOrderPayRefusesWhilePreviousInvoiceUnchecked(t *testing.T) {
 	f.wallet.Set(func(w *fakes.Wallet) { w.VerifyMode = "error" })
 
 	rec = postForm(f.r, "/partials/orders/"+orderID.String()+"/pay", nil, "")
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Not paid, pay at the till") {
-		t.Fatalf("pay while previous unchecked = %d %q", rec.Code, rec.Body.String())
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK || !strings.Contains(body, "We could not check your earlier payment. Ask staff before paying again.") {
+		t.Fatalf("pay while previous unchecked = %d %q", rec.Code, body)
+	}
+	if !strings.Contains(body, "payment_id="+first[1]+"&amp;late=1") ||
+		!strings.Contains(body, "If you already paid, wait here. This page will show it.") {
+		t.Fatalf("unchecked answer missing late poller for last invoice: %q", body)
+	}
+	if strings.Contains(body, "qr-code") || strings.Contains(body, "Open in wallet") {
+		t.Fatalf("unchecked answer showed a new QR: %q", body)
 	}
 	if f.wallet.Invoices() != invoices {
 		t.Fatal("a new wallet invoice was made while the previous one was unchecked")
@@ -102,5 +110,76 @@ func TestOrderPayRefusesWhilePreviousInvoiceUnchecked(t *testing.T) {
 	}
 	if f.wallet.Invoices() != invoices+1 {
 		t.Fatalf("wallet invoices = %d, want %d", f.wallet.Invoices(), invoices+1)
+	}
+}
+
+func TestOrderPayUncheckedMessagePaidTransitionAndOldInvoice(t *testing.T) {
+	f := newBitcoinFixture(t)
+	enableBitcoinForPayment(t, f)
+	clock := &routerClock{t: time.Now().UTC()}
+	f.h.Services.Payments.Now = clock.Now
+	f.wallet.Set(func(w *fakes.Wallet) { w.Now = clock.Now; w.Settled = false })
+	ctx := context.Background()
+	orderID := placeOrder(t, f.h, 10)
+	rec := postForm(f.r, "/partials/orders/"+orderID.String()+"/pay", nil, "")
+	first := paymentIDPattern.FindStringSubmatch(rec.Body.String())
+	if rec.Code != http.StatusOK || len(first) != 2 {
+		t.Fatalf("first pay = %d %q", rec.Code, rec.Body.String())
+	}
+	clock.Advance(6 * time.Minute)
+	f.wallet.Set(func(w *fakes.Wallet) { w.VerifyMode = "error" })
+	rec = postForm(f.r, "/partials/orders/"+orderID.String()+"/pay", nil, "")
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK || !strings.Contains(body, "We could not check your earlier payment. Ask staff before paying again.") ||
+		!strings.Contains(body, "payment_id="+first[1]+"&amp;late=1") {
+		t.Fatalf("unchecked answer = %d %q", rec.Code, body)
+	}
+	paymentID, err := uuid.Parse(first[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.wallet.Set(func(w *fakes.Wallet) { w.VerifyMode = "ok"; w.Settled = true })
+	if _, err := f.h.Services.Payments.CheckPayment(ctx, paymentID); err != nil {
+		t.Fatal(err)
+	}
+	rec = getPaymentStatus(f, orderID, paymentID, true)
+	assertEndsWait(t, rec)
+	if body := rec.Body.String(); !strings.Contains(body, "Paid") ||
+		!strings.Contains(body, `data-receipt-paid="`+orderID.String()+`"`) {
+		t.Fatalf("paid transition from unchecked poller = %q", body)
+	}
+
+	// An older last invoice still shows the message without a late poller.
+	otherOrder := placeOrder(t, f.h, 10)
+	f.wallet.Set(func(w *fakes.Wallet) { w.Settled = false })
+	rec = postForm(f.r, "/partials/orders/"+otherOrder.String()+"/pay", nil, "")
+	second := paymentIDPattern.FindStringSubmatch(rec.Body.String())
+	if rec.Code != http.StatusOK || len(second) != 2 {
+		t.Fatalf("second order pay = %d %q", rec.Code, rec.Body.String())
+	}
+	if _, err := f.pool.Exec(ctx, `UPDATE payments SET created_at = NOW() - interval '8 minutes' WHERE id = $1`, second[1]); err != nil {
+		t.Fatal(err)
+	}
+	f.wallet.Set(func(w *fakes.Wallet) { w.VerifyMode = "error" })
+	invoices := f.wallet.Invoices()
+	rec = postForm(f.r, "/partials/orders/"+otherOrder.String()+"/pay", nil, "")
+	body = rec.Body.String()
+	if rec.Code != http.StatusOK || !strings.Contains(body, "We could not check your earlier payment. Ask staff before paying again.") {
+		t.Fatalf("unchecked answer for old invoice = %d %q", rec.Code, body)
+	}
+	if strings.Contains(body, "late=1") || strings.Contains(body, "If you already paid, wait here.") {
+		t.Fatalf("old invoice still offered late polling: %q", body)
+	}
+	if f.wallet.Invoices() != invoices {
+		t.Fatal("a new invoice was made while the old one was unchecked")
+	}
+
+	// A late poll of a still-visible invoice keeps the late flag for later.
+	visibleID := seedStatusPayment(t, f, otherOrder, "pending", time.Now(), time.Now().Add(10*time.Minute))
+	rec = getPaymentStatus(f, otherOrder, visibleID, true)
+	body = rec.Body.String()
+	if rec.Code != http.StatusOK || !strings.Contains(body, "Waiting for payment") ||
+		!strings.Contains(body, "payment_id="+visibleID.String()+"&amp;late=1") {
+		t.Fatalf("visible late poll = %d %q", rec.Code, body)
 	}
 }

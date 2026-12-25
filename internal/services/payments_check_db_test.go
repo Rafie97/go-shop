@@ -37,8 +37,11 @@ func TestCheckPaymentProofIdempotenceAndOverpaid(t *testing.T) {
 	for _, mode := range []string{"settled-only", "wrong"} {
 		f.wallet.Set(func(w *fakes.Wallet) { w.Settled = true; w.VerifyMode = mode })
 		got, err := f.pay.CheckPayment(ctx, p1.ID)
-		if err != nil || got.Status != services.PaymentPending {
-			t.Fatalf("lie mode %s = %+v, %v", mode, got, err)
+		if err == nil || got != nil {
+			t.Fatalf("indeterminate mode %s = %+v, %v; want error", mode, got, err)
+		}
+		if current, err := f.pay.GetPayment(ctx, p1.ID); err != nil || current.Status != services.PaymentPending {
+			t.Fatalf("payment after mode %s = %+v, %v; want pending", mode, current, err)
 		}
 	}
 	f.wallet.Set(func(w *fakes.Wallet) { w.VerifyMode = "error" })

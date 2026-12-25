@@ -70,6 +70,18 @@ templ PaymentExpired(orderID string, statusURL string) {
 	</div>
 }
 
+// PaymentUnchecked is shown when an earlier invoice could not be checked.
+// While statusURL is set the last invoice is still in its late check window;
+// no new invoice or QR code is shown.
+templ PaymentUnchecked(statusURL string) {
+	<div class="payment-box payment-unchecked">
+		<p class="receipt-unpaid">We could not check your earlier payment. Ask staff before paying again.</p>
+		if statusURL != "" {
+			@PaymentLateCheck(statusURL)
+		}
+	</div>
+}
+
 // PaymentLateCheck polls after the invoice is hidden, while the money may
 // still be on its way.
 templ PaymentLateCheck(statusURL string) {

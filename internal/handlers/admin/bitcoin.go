@@ -53,6 +53,14 @@ func (h *Handler) renderBitcoin(w http.ResponseWriter, r *http.Request, message,
 		http.Error(w, "Failed to load bitcoin settings", http.StatusInternalServerError)
 		return
 	}
+	// Legacy rows may carry verified/enabled without an address version; show
+	// them as unverified until the owner re-saves the address.
+	if settings.AddressAt == nil && (settings.Verified || settings.Enabled) {
+		display := *settings
+		display.Verified = false
+		display.Enabled = false
+		settings = &display
+	}
 	hasAuth, err := h.Auth.HasConfirmedAuthenticator(ctx, session.UserID)
 	if err != nil {
 		log.Printf("admin: checking authenticator: %v", err)

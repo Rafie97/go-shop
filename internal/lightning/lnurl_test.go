@@ -67,15 +67,15 @@ func TestRequestInvoiceAndCheckPaymentWithFakeWallet(t *testing.T) {
 	}
 	other := sha256.Sum256([]byte("another order"))
 	paid, err = c.CheckPayment(ctx, got.VerifyURL, other)
-	if err != nil || paid {
-		t.Fatalf("wrong payment hash: paid=%v err=%v", paid, err)
+	if err == nil || paid {
+		t.Fatalf("wrong payment hash: paid=%v err=%v, want error", paid, err)
 	}
 
-	for mode, wantErr := range map[string]bool{"settled-only": false, "wrong": false, "error": true} {
+	for mode, wantErr := range map[string]bool{"settled-only": true, "wrong": true, "error": true} {
 		wallet.Set(func(w *fakes.Wallet) { w.VerifyMode = mode })
 		paid, err := c.CheckPayment(ctx, got.VerifyURL, got.Invoice.PaymentHash)
 		if paid || (err != nil) != wantErr {
-			t.Errorf("mode %s: paid=%v err=%v", mode, paid, err)
+			t.Errorf("mode %s: paid=%v err=%v, want error=%v", mode, paid, err, wantErr)
 		}
 	}
 	if calls := wallet.Calls(); calls < 5 {

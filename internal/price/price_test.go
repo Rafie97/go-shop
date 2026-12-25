@@ -97,6 +97,30 @@ func TestPriceServiceRefetchesCachedQuotePastMaxAge(t *testing.T) {
 	}
 }
 
+func TestPriceServiceCacheExpiresAtOlderQuoteTime(t *testing.T) {
+	feed, svc := newFakeService(t, time.Time{})
+	base := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	svc.now = func() time.Time { return base }
+	old := base.Add(-(MaxAge - 30*time.Second))
+	feed.SetCoinbase(200, fakes.CoinbaseBody("100000", old), old)
+	feed.SetKraken(200, fakes.KrakenBody("100500", base), base)
+	ctx := context.Background()
+
+	got, err := svc.USDPerBTC(ctx)
+	if err != nil || got != 100500 {
+		t.Fatalf("first price = %v, %v; want the newer quote 100500", got, err)
+	}
+	// 31 seconds later the newer quote and the 60 s cache are still valid, but
+	// the older provider quote has passed MaxAge, so both sources are fetched.
+	svc.now = func() time.Time { return base.Add(31 * time.Second) }
+	feed.SetCoinbase(200, fakes.CoinbaseBody("200000", base.Add(31*time.Second)), base.Add(31*time.Second))
+	feed.SetKraken(200, fakes.KrakenBody("200000", base.Add(31*time.Second)), base.Add(31*time.Second))
+	got, err = svc.USDPerBTC(ctx)
+	if err != nil || got != 200000 {
+		t.Fatalf("refetched price = %v, %v; want 200000 after the older quote expired", got, err)
+	}
+}
+
 func newFakeService(t *testing.T, base time.Time) (*fakes.PriceFeed, *Service) {
 	t.Helper()
 	feed := fakes.NewPriceFeed()

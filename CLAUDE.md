@@ -234,7 +234,10 @@ details. Remove the mark when the feature lands.
   payment hash, expiry; fixed field lengths, one `p` and one `s`, exactly one
   of `d`/`h`, valid features, recovery id and low-S with `n`, recoverable R)
   and checks the `verify` URL (LUD-21), reporting paid only when a returned
-  secret hashes to the invoice's payment hash. `PaymentsService` reuses an
+  secret hashes to the invoice's payment hash; a settled answer whose preimage
+  is missing, malformed or does not match is an error (indeterminate), not an
+  unpaid answer, so the invoice stays eligible for a later check and no
+  replacement code is made. `PaymentsService` reuses an
   order's pending invoice only from the current verified address and only when
   it was created at or after `bitcoin_address_at`, under 5 minutes old and
   unexpired; it allows 5 invoices per order and 200 unpaid invoices under 5
@@ -258,7 +261,9 @@ details. Remove the mark when the feature lands.
   nothing: a proof the wallet reports late still marks an expired invoice (and
   its order) paid. `internal/price` fetches USD/BTC from the Coinbase Exchange
   ticker and Kraken's last trade, takes the quote time from each reply (not the
-  HTTP `Date` header), caches for 60 seconds, refuses quote times missing,
+  HTTP `Date` header), caches for 60 seconds or until the older source quote
+  passes its age limit (even when the newer quote's price is used), refuses
+  quote times missing,
   invalid, older than 10 minutes or more than 2 minutes in the future, refuses
   sources more than 2% apart, and rounds sats up with exact rational math.
   `internal/safehttp` is the one client for outside URLs:
@@ -272,8 +277,12 @@ details. Remove the mark when the feature lands.
   password and authenticator code that the money arrived; only then (and only
   after the wallet's proof) does "Pay with bitcoin" appear to shoppers. Owner
   writes recheck ownership and write their audit entry in the same transaction
-  as the settings change (saving the same address changes and logs nothing);
-  creating a test invoice also rechecks ownership and that the address version
+  as the settings change (saving the same versioned address changes and logs
+  nothing; legacy verified rows with no `bitcoin_address_at` recover by
+  re-saving the same address, recording a fresh version, clearing
+  verified/enabled and writing the audit entry atomically, and the admin page
+  shows unversioned rows as unverified and off); creating a test invoice also
+  rechecks ownership and that the address version
   did not change across the wallet call. Emergency off rechecks the actor's
   current `bitcoin_emergency` permission and still turns bitcoin off when the
   audit entry cannot be written, after rechecking that permission. A changed
@@ -294,12 +303,16 @@ details. Remove the mark when the feature lands.
   payment box `PaymentWaiting` and `PaymentLateCheck` replace themselves
   (`outerHTML`); expired/paid answers target `#bitcoin-pay` on the receipt.
   `POST /partials/orders/{id}/pay` gives invoice creation a 12-second context
-  but renders with the request context, and on an error shows "Paid" when the
-  order is paid (including when reconciliation found an earlier payment) or
-  "pay at the till" otherwise. Wallet, price or bitcoin failures answer "pay
-  at the till", never an error page. Staff pages show a PAID badge, the sat
-  amount and a warning that cancelling a paid order is not a refund; a second
-  paid invoice marks the order PAID TWICE with `orders.paid_sat` summed.
+  but renders with the request context. On an error it shows "Paid" when the
+  order is paid (including when reconciliation found an earlier payment); when
+  the previous invoice could not be checked it shows "We could not check your
+  earlier payment. Ask staff before paying again." with no new QR, and keeps
+  the late poller on the last invoice while it is under 7 minutes old, so a
+  later paid answer still replaces the box with Paid. Other wallet, price or
+  bitcoin failures answer "pay at the till", never an error page. Staff pages
+  show a PAID badge, the sat amount and a warning that cancelling a paid order
+  is not a refund; a second paid invoice marks the order PAID TWICE with
+  `orders.paid_sat` summed.
 - **Orders**: `POST /partials/cart/checkout` re-prices the cart and stores an
   unpaid order in `orders`/`order_items` (`services.OrdersService`), then
   returns the receipt the browser keeps. Names, prices and totals are copied

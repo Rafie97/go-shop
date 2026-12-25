@@ -127,6 +127,71 @@ func TestCreateInvoiceRefusesWhilePreviousInvoiceUnchecked(t *testing.T) {
 	}
 }
 
+func TestIndeterminateWalletAnswerRefusesReplacement(t *testing.T) {
+	f := newPaymentFixture(t)
+	ctx := context.Background()
+	orderID := f.createOrder(t, 10)
+	p1, err := f.pay.CreateInvoice(ctx, orderID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.clock.Advance(6 * time.Minute)
+	f.wallet.Set(func(w *fakes.Wallet) { w.VerifyMode = "wrong"; w.Settled = true })
+	invoices := f.wallet.Invoices()
+	if _, err := f.pay.CreateInvoice(ctx, orderID); !errors.Is(err, services.ErrPreviousInvoiceUnchecked) {
+		t.Fatalf("invoice while wallet proof indeterminate err = %v, want ErrPreviousInvoiceUnchecked", err)
+	}
+	if f.wallet.Invoices() != invoices {
+		t.Fatal("a new wallet invoice was made while the wallet proof was indeterminate")
+	}
+	payments, err := f.pay.PaymentsForOrder(ctx, orderID)
+	if err != nil || len(payments) != 1 || payments[0].ID != p1.ID || payments[0].Status != services.PaymentPending {
+		t.Fatalf("payments after indeterminate answer = %+v, %v", payments, err)
+	}
+	f.wallet.Set(func(w *fakes.Wallet) { w.VerifyMode = "ok" })
+	paid, err := f.pay.CheckPayment(ctx, p1.ID)
+	if err != nil || paid.Status != services.PaymentPaid {
+		t.Fatalf("later successful check = %+v, %v", paid, err)
+	}
+	order, err := f.svc.Orders.Get(ctx, orderID)
+	if err != nil || order.PaidAt == nil {
+		t.Fatalf("order after later successful check = %+v, %v", order, err)
+	}
+}
+
+func TestIndeterminateFinalAnswerKeepsInvoiceEligible(t *testing.T) {
+	f := newPaymentFixture(t)
+	ctx := context.Background()
+	orderID := f.createOrder(t, 10)
+	p, err := f.pay.CreateInvoice(ctx, orderID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.clock.Advance(services.PollMaxAge + time.Minute)
+	f.wallet.Set(func(w *fakes.Wallet) { w.VerifyMode = "settled-only"; w.Settled = true })
+	if err := f.pay.CheckDue(ctx, true); err == nil {
+		t.Fatal("indeterminate final answer was not an error")
+	}
+	if paymentFinalChecked(t, f, p.ID) != nil {
+		t.Fatal("an indeterminate answer was recorded as the final answer")
+	}
+	if got, err := f.pay.GetPayment(ctx, p.ID); err != nil || got.Status == services.PaymentPaid {
+		t.Fatalf("payment after indeterminate answer = %+v, %v", got, err)
+	}
+	if order, _ := f.svc.Orders.Get(ctx, orderID); order.PaidAt != nil {
+		t.Fatal("indeterminate answer marked the order paid")
+	}
+	f.wallet.Set(func(w *fakes.Wallet) { w.VerifyMode = "ok" })
+	f.clock.Advance(services.PollFinalEvery + time.Minute)
+	if err := f.pay.CheckDue(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	paid, err := f.pay.GetPayment(ctx, p.ID)
+	if err != nil || paid.Status != services.PaymentPaid {
+		t.Fatalf("payment after later successful final check = %+v, %v", paid, err)
+	}
+}
+
 func TestFirstPassRecordsPaymentAfterServerWasOff(t *testing.T) {
 	f := newPaymentFixture(t)
 	ctx := context.Background()

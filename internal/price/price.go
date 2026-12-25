@@ -67,7 +67,8 @@ type sourceResult struct {
 // USDPerBTC returns the cached price or fetches both sources. Both sources
 // must answer with a positive number and a quote time no older than 10
 // minutes and no more than 2 minutes in the future, and within 2% of each
-// other; the newer quote is used.
+// other; the newer quote's price is used. The cache expires at the older
+// source quote time or after 60 seconds, whichever comes first.
 func (s *Service) USDPerBTC(ctx context.Context) (float64, error) {
 	now := s.now()
 	s.mu.Lock()
@@ -109,13 +110,17 @@ func (s *Service) USDPerBTC(ctx context.Context) (float64, error) {
 		return 0, ErrPriceDisagree
 	}
 	chosen := results[0]
+	oldest := results[0].at
 	if results[1].at.After(chosen.at) {
 		chosen = results[1]
+	}
+	if results[1].at.Before(oldest) {
+		oldest = results[1].at
 	}
 	s.mu.Lock()
 	s.cachedPrice = chosen.price
 	s.cachedAt = now
-	s.cachedQuoteAt = chosen.at
+	s.cachedQuoteAt = oldest
 	s.hasCache = true
 	s.mu.Unlock()
 	return chosen.price, nil

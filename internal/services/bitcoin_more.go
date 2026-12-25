@@ -34,8 +34,9 @@ func (s *BitcoinService) RequireOwner(ctx context.Context, actorID uuid.UUID) er
 
 // SetAddress stores a new Lightning address. The address must pass a new test
 // payment before shoppers see "Pay with bitcoin" again; replacing a verified
-// address starts the 7-day admin banner. Re-submitting the same verified
-// address changes nothing.
+// address starts the 7-day admin banner. Re-submitting the same address with
+// an address version changes nothing; legacy settings without a version
+// recover by recording a fresh version and clearing verified/enabled.
 func (s *BitcoinService) SetAddress(ctx context.Context, actorID uuid.UUID, address string) (*BitcoinSettings, error) {
 	address = strings.TrimSpace(address)
 	tx, err := s.pool.Begin(ctx)
@@ -60,7 +61,7 @@ func (s *BitcoinService) SetAddress(ctx context.Context, actorID uuid.UUID, addr
 	if err != nil {
 		return nil, err
 	}
-	if current.Address == address {
+	if current.Address == address && current.AddressAt != nil {
 		return current, nil
 	}
 	now := s.now()
