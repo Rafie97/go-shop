@@ -288,9 +288,9 @@ details. Remove the mark when the feature lands.
   did not change across the wallet call. Emergency off rechecks the actor's
   current `bitcoin_emergency` permission and still turns bitcoin off when the
   audit entry cannot be written, after rechecking that permission. A changed
-  address needs a new test and every admin sees a banner for 7 days; an old
-  paid test invoice never re-verifies an address (only an invoice created after
-  the current address was saved does). After emergency off, only the owner
+  address needs a new test and every admin sees a banner for 7 days. The owner
+  sees only test invoices from the current address version, and only those
+  invoices can verify the address. After emergency off, only the owner
   sees the button to turn bitcoin back on for a verified address. The button
   still requires confirmation. Shoppers' receipts (`POST
   /partials/receipts/detail`) show "Pay with bitcoin" only when bitcoin is on

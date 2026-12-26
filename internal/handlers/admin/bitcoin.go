@@ -78,16 +78,22 @@ func (h *Handler) renderBitcoin(w http.ResponseWriter, r *http.Request, message,
 		payments, err := h.Services.Payments.TestInvoices(r.Context(), settings.Address)
 		if err != nil {
 			log.Printf("admin: loading test invoices: %v", err)
-		} else if len(payments) > 0 {
-			test := payments[0]
-			if test.Status == services.PaymentPending {
-				if checked, err := h.Services.Payments.CheckPayment(ctx, test.ID); err == nil {
-					test = *checked
+		} else {
+			for i := range payments {
+				if settings.AddressAt == nil || payments[i].CreatedAt.Before(*settings.AddressAt) {
+					continue
 				}
-			}
-			data.Test = &test
-			if test.Status == services.PaymentPending {
-				data.TestQR = lightningQRDataURL(test.Invoice)
+				test := payments[i]
+				if test.Status == services.PaymentPending {
+					if checked, err := h.Services.Payments.CheckPayment(ctx, test.ID); err == nil {
+						test = *checked
+					}
+				}
+				data.Test = &test
+				if test.Status == services.PaymentPending {
+					data.TestQR = lightningQRDataURL(test.Invoice)
+				}
+				break
 			}
 		}
 	}

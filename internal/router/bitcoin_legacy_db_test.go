@@ -5,7 +5,9 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/rafa/go-shop/internal/fakes"
 	"github.com/rafa/go-shop/internal/services"
 )
 
@@ -101,5 +103,81 @@ func TestBitcoinAdminPageDoesNotShowLegacySettingsAsEnabled(t *testing.T) {
 	settings, err = f.h.Services.Bitcoin.Get(ctx)
 	if err != nil || settings.AddressAt == nil || settings.Verified || settings.Enabled || settings.Ready() {
 		t.Fatalf("test invoice changed bitcoin settings = %+v, %v", settings, err)
+	}
+}
+
+func TestBitcoinLegacyReSaveHidesOldPendingTestInvoice(t *testing.T) {
+	f := newBitcoinFixture(t)
+	ctx := context.Background()
+	clock := &routerClock{t: time.Now().UTC()}
+	f.h.Services.Bitcoin.Now = clock.Now
+	f.h.Services.Payments.Now = clock.Now
+	f.wallet.Set(func(w *fakes.Wallet) { w.Now = clock.Now; w.Settled = false })
+	ownerID := seedOwner(t, f.h)
+	ownerToken := mustSession(t, f.h, ownerID)
+	_, recovery := linkViaHTTP(t, f.r, ownerToken)
+	address := f.wallet.Address("shop")
+
+	if _, err := f.h.Services.Bitcoin.SetAddress(ctx, ownerID, address); err != nil {
+		t.Fatal(err)
+	}
+	old, err := f.h.Services.Payments.CreateTestInvoice(ctx, ownerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Stand in for an invoice made by the old build before address versions
+	// existed.
+	if _, err := f.pool.Exec(ctx, `DELETE FROM app_settings WHERE key = 'bitcoin_address_at'`); err != nil {
+		t.Fatal(err)
+	}
+	clock.Advance(time.Second)
+	rec := postValues(f.r, "/admin/bitcoin/address", confirmed(map[string]string{"address": address}, "password123", recovery[0]), ownerToken)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("re-saving legacy address = %d %q", rec.Code, rec.Body.String())
+	}
+	settings, err := f.h.Services.Bitcoin.Get(ctx)
+	if err != nil || settings.AddressAt == nil || !old.CreatedAt.Before(*settings.AddressAt) {
+		t.Fatalf("settings after legacy re-save = %+v, old invoice created %v, %v", settings, old.CreatedAt, err)
+	}
+
+	rec = doRequest(f.r, http.MethodGet, "/admin/bitcoin", ownerToken)
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK || strings.Contains(body, old.Invoice) ||
+		strings.Contains(body, "The test payment arrived") {
+		t.Fatalf("old pending test invoice still shown after legacy re-save = %d:\n%s", rec.Code, body)
+	}
+	if !strings.Contains(body, "Get a test invoice") || !strings.Contains(body, `action="/admin/bitcoin/test"`) {
+		t.Fatalf("page after legacy re-save does not offer a fresh test invoice:\n%s", body)
+	}
+
+	rec = postForm(f.r, "/admin/bitcoin/test", nil, ownerToken)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "data-confirm-form") {
+		t.Fatalf("fresh test invoice without confirmation = %d", rec.Code)
+	}
+	invoicesBefore := f.wallet.Invoices()
+	rec = postValues(f.r, "/admin/bitcoin/test", confirmed(nil, "password123", recovery[1]), ownerToken)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/admin/bitcoin" {
+		t.Fatalf("fresh test invoice after legacy re-save = %d %q", rec.Code, rec.Header().Get("Location"))
+	}
+	if f.wallet.Invoices() != invoicesBefore+1 {
+		t.Fatalf("fresh test invoice called the wallet %d times, want 1", f.wallet.Invoices()-invoicesBefore)
+	}
+	payments, err := f.h.Services.Payments.TestInvoices(ctx, address)
+	if err != nil || len(payments) != 2 {
+		t.Fatalf("test invoices after fresh attempt = %+v, %v", payments, err)
+	}
+	fresh := payments[0]
+	if fresh.ID == old.ID || fresh.Status != services.PaymentPending || fresh.CreatedAt.Before(*settings.AddressAt) {
+		t.Fatalf("fresh test invoice = %+v, old = %+v", fresh, old)
+	}
+
+	rec = doRequest(f.r, http.MethodGet, "/admin/bitcoin", ownerToken)
+	body = rec.Body.String()
+	if rec.Code != http.StatusOK || strings.Contains(body, old.Invoice) {
+		t.Fatalf("page shows old test invoice after fresh one = %d:\n%s", rec.Code, body)
+	}
+	if !strings.Contains(body, fresh.Invoice) || !strings.Contains(body, "The test payment arrived") ||
+		!strings.Contains(body, "data:image/png;base64,") {
+		t.Fatalf("page missing fresh test invoice = %d:\n%s", rec.Code, body)
 	}
 }
