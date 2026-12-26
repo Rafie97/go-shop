@@ -95,13 +95,16 @@ fi
 if [ "$mode" = fuzz ]; then
 	step "Fuzzing each target for 30 seconds"
 	fuzztime="${FUZZTIME:-30s}"
-	go test -tags testcost -run '^$' -fuzz '^FuzzParseCartLines$' -fuzztime "$fuzztime" ./internal/handlers/partials
-	go test -tags testcost -run '^$' -fuzz '^FuzzParseWishlistSummaries$' -fuzztime "$fuzztime" ./internal/handlers/partials
-	go test -tags testcost -run '^$' -fuzz '^FuzzParseReceipt$' -fuzztime "$fuzztime" ./internal/handlers/partials
-	go test -tags testcost -run '^$' -fuzz '^FuzzParseReviewFields$' -fuzztime "$fuzztime" ./internal/handlers/partials
-	go test -tags testcost -run '^$' -fuzz '^FuzzParseMapSave$' -fuzztime "$fuzztime" ./internal/handlers/admin
-	go test -tags testcost -run '^$' -fuzz '^FuzzForwardedClient$' -fuzztime "$fuzztime" ./internal/reqinfo
-	go test -tags testcost -run '^$' -fuzz '^FuzzDecodeInvoice$' -fuzztime "$fuzztime" ./internal/lightning
+	fuzz() {
+		go test -tags testcost -run '^$' -parallel "$half" -fuzz "^$1\$" -fuzztime "$fuzztime" "$2"
+	}
+	fuzz FuzzParseCartLines ./internal/handlers/partials
+	fuzz FuzzParseWishlistSummaries ./internal/handlers/partials
+	fuzz FuzzParseReceipt ./internal/handlers/partials
+	fuzz FuzzParseReviewFields ./internal/handlers/partials
+	fuzz FuzzParseMapSave ./internal/handlers/admin
+	fuzz FuzzForwardedClient ./internal/reqinfo
+	fuzz FuzzDecodeInvoice ./internal/lightning
 	step "Fuzz checks passed"
 	exit
 fi
