@@ -84,6 +84,7 @@ async function main() {
 	for (const [name, fn] of [
 		['shopper: bitcoin payment shows paid', () => paymentFlows.paidTransition(page)],
 		['shopper: expired bitcoin invoice still shows paid', () => paymentFlows.expiredThenPaid(page)],
+		['shopper: unchecked earlier bitcoin payment keeps status and still shows paid', () => paymentFlows.uncheckedThenPaid(page)],
 	]) {
 		await runCheck(name, async () => {
 			page.resetErrors();

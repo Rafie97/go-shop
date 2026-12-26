@@ -47,6 +47,8 @@ templ BitcoinPage(data BitcoinPageData, user *layouts.AdminUser) {
 					}
 					if data.Settings.Ready() {
 						<p><strong>Bitcoin is on.</strong> Shoppers see "Pay with bitcoin" on their receipts.</p>
+					} else if data.Settings.Address != "" && data.Settings.AddressAt == nil {
+						<p class="text-muted">The address has not passed its test payment yet. Save the same address again before testing it.</p>
 					} else if data.Settings.Verified && data.Settings.AddressAt != nil {
 						<p><strong>Bitcoin is off.</strong> The address passed its test; only the owner can turn bitcoin on again.</p>
 					} else if data.Settings.Address != "" {
@@ -61,7 +63,7 @@ templ BitcoinPage(data BitcoinPageData, user *layouts.AdminUser) {
 							@components.Button("Save address", "primary")
 						</form>
 					}
-					if data.Settings.Enabled && data.IsOwner {
+					if data.IsOwner && data.Settings.Verified && data.Settings.AddressAt != nil && !data.Settings.Enabled {
 						<form action="/admin/bitcoin/on" method="POST">
 							<button class="btn btn-secondary" type="submit">Turn bitcoin on again</button>
 						</form>
@@ -73,7 +75,7 @@ templ BitcoinPage(data BitcoinPageData, user *layouts.AdminUser) {
 					}
 				}
 			}
-			if data.IsOwner && data.Settings.Address != "" && !data.Settings.Ready() {
+			if data.IsOwner && data.Settings.Address != "" && data.Settings.AddressAt != nil && !data.Settings.Ready() {
 				@components.Card() {
 					@components.CardHeader("Test payment")
 					@components.CardBody() {

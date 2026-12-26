@@ -244,12 +244,13 @@ details. Remove the mark when the feature lands.
   minutes old shop-wide, and refuses orders that are paid, closed or over 24
   hours old. Before making a replacement invoice it checks every unpaid invoice
   of the order concurrently within 4 seconds: any paid answer refuses the code
-  (the order is now paid); any check error refuses a new code and sends the
-  shopper to the till. It marks the payment and order paid in one transaction
-  (a second paid invoice sets `overpaid`). Concurrent checks of one invoice in
-  one process share one wallet call; two processes still serialise on the row
-  lock. It polls every unpaid invoice, expired ones included, on a fast lane
-  (16 concurrent slots, every 3 seconds for invoices under 7 minutes old) and
+  (the order is now paid); any check error refuses a new code and tells the
+  shopper to ask staff before paying again. It marks the payment and order
+  paid in one transaction (a second paid invoice sets `overpaid`). Concurrent
+  checks of one invoice in one process share one wallet call; two processes
+  still serialise on the row lock. It polls every unpaid invoice, including
+  expired ones, on a fast lane (16 concurrent slots, every 3 seconds for
+  invoices under 7 minutes old) and
   a slow lane (4 workers, every minute: every 10 minutes to an hour old, hourly
   to 24 hours, then at once and every 6 hours until 30 days old). Both lanes
   order by `checked_at NULLS FIRST, created_at`. `final_checked_at` is set only
@@ -281,15 +282,17 @@ details. Remove the mark when the feature lands.
   nothing; legacy verified rows with no `bitcoin_address_at` recover by
   re-saving the same address, recording a fresh version, clearing
   verified/enabled and writing the audit entry atomically, and the admin page
-  shows unversioned rows as unverified and off); creating a test invoice also
-  rechecks ownership and that the address version
+  shows unversioned rows as unverified and off and asks the owner to save
+  the address again before testing); creating a test invoice requires a
+  versioned address and rechecks ownership and that the address version
   did not change across the wallet call. Emergency off rechecks the actor's
   current `bitcoin_emergency` permission and still turns bitcoin off when the
   audit entry cannot be written, after rechecking that permission. A changed
   address needs a new test and every admin sees a banner for 7 days; an old
   paid test invoice never re-verifies an address (only an invoice created after
-  the current address was saved does). Only the owner can turn bitcoin back
-  on. Shoppers' receipts (`POST
+  the current address was saved does). After emergency off, only the owner
+  sees the button to turn bitcoin back on for a verified address. The button
+  still requires confirmation. Shoppers' receipts (`POST
   /partials/receipts/detail`) show "Pay with bitcoin" only when bitcoin is on
   and a price is available; `POST /partials/orders/{id}/pay` (own rate limit,
   random order ID is the permission) makes or reuses an invoice and shows the
@@ -306,12 +309,13 @@ details. Remove the mark when the feature lands.
   but renders with the request context. On an error it shows "Paid" when the
   order is paid (including when reconciliation found an earlier payment); when
   the previous invoice could not be checked it shows "We could not check your
-  earlier payment. Ask staff before paying again." with no new QR, and keeps
-  the late poller on the last invoice while it is under 7 minutes old, so a
-  later paid answer still replaces the box with Paid. Other wallet, price or
-  bitcoin failures answer "pay at the till", never an error page. Staff pages
-  show a PAID badge, the sat amount and a warning that cancelling a paid order
-  is not a refund; a second paid invoice marks the order PAID TWICE with
+  earlier payment. Ask staff before paying again." in the payment box and
+  tells the shopper to ask staff in the receipt status. It shows no new QR
+  and keeps the late poller on the last invoice while it is under 7 minutes
+  old, so a later paid answer updates both the box and status to Paid. Other
+  wallet, price or bitcoin failures answer "pay at the till", never an error
+  page. Staff pages show a PAID badge, the sat amount and a warning that
+  cancelling a paid order is not a refund; a second paid invoice marks the order PAID TWICE with
   `orders.paid_sat` summed.
 - **Orders**: `POST /partials/cart/checkout` re-prices the cart and stores an
   unpaid order in `orders`/`order_items` (`services.OrdersService`), then

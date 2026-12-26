@@ -74,6 +74,7 @@ templ PaymentExpired(orderID string, statusURL string) {
 // While statusURL is set the last invoice is still in its late check window;
 // no new invoice or QR code is shown.
 templ PaymentUnchecked(statusURL string) {
+	<p id="receipt-payment-status" class="receipt-unpaid" hx-swap-oob="true">We could not check your earlier payment. Ask staff before paying again.</p>
 	<div class="payment-box payment-unchecked">
 		<p class="receipt-unpaid">We could not check your earlier payment. Ask staff before paying again.</p>
 		if statusURL != "" {

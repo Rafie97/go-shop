@@ -170,7 +170,7 @@ func (s *PaymentsService) CreateTestInvoice(ctx context.Context, actorID uuid.UU
 	if err != nil {
 		return nil, err
 	}
-	if settings.Address == "" {
+	if settings.Address == "" || settings.AddressAt == nil {
 		return nil, ErrBitcoinAddress
 	}
 	invoice, err := s.Wallet.RequestInvoice(ctx, settings.Address, OwnerTestAmountSat)

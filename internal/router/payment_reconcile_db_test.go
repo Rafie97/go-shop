@@ -88,8 +88,17 @@ func TestOrderPayRefusesWhilePreviousInvoiceUnchecked(t *testing.T) {
 		!strings.Contains(body, "If you already paid, wait here. This page will show it.") {
 		t.Fatalf("unchecked answer missing late poller for last invoice: %q", body)
 	}
-	if strings.Contains(body, "qr-code") || strings.Contains(body, "Open in wallet") {
-		t.Fatalf("unchecked answer showed a new QR: %q", body)
+	for _, want := range []string{
+		`id="receipt-payment-status"`, `hx-swap-oob="true"`, `class="receipt-unpaid"`,
+		"We could not check your earlier payment. Ask staff before paying again.",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("unchecked answer missing receipt status %q: %q", want, body)
+		}
+	}
+	if strings.Contains(body, "qr-code") || strings.Contains(body, "Open in wallet") ||
+		strings.Contains(body, "Not paid, pay at the till") {
+		t.Fatalf("unchecked answer showed a replacement QR or pay-at-till status: %q", body)
 	}
 	if f.wallet.Invoices() != invoices {
 		t.Fatal("a new wallet invoice was made while the previous one was unchecked")
@@ -97,6 +106,20 @@ func TestOrderPayRefusesWhilePreviousInvoiceUnchecked(t *testing.T) {
 	payments, err := f.h.Services.Payments.PaymentsForOrder(context.Background(), orderID)
 	if err != nil || len(payments) != 1 {
 		t.Fatalf("payments while previous unchecked = %+v, %v", payments, err)
+	}
+	firstID, err := uuid.Parse(first[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(context.Background(),
+		`UPDATE payments SET created_at = NOW() - interval '6 minutes' WHERE id = $1`, firstID); err != nil {
+		t.Fatal(err)
+	}
+	rec = getPaymentStatus(f, orderID, firstID, true)
+	assertKeepsWaiting(t, rec)
+	if lateBody := rec.Body.String(); !strings.Contains(lateBody, "If you already paid, wait here. This page will show it.") ||
+		!strings.Contains(lateBody, "payment_id="+first[1]+"&amp;late=1") {
+		t.Fatalf("late poll after unchecked = %q", lateBody)
 	}
 
 	f.wallet.Set(func(w *fakes.Wallet) { w.VerifyMode = "ok" })
@@ -134,6 +157,18 @@ func TestOrderPayUncheckedMessagePaidTransitionAndOldInvoice(t *testing.T) {
 		!strings.Contains(body, "payment_id="+first[1]+"&amp;late=1") {
 		t.Fatalf("unchecked answer = %d %q", rec.Code, body)
 	}
+	for _, want := range []string{
+		`id="receipt-payment-status"`, `hx-swap-oob="true"`, `class="receipt-unpaid"`,
+		"We could not check your earlier payment. Ask staff before paying again.",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("unchecked answer missing receipt status %q: %q", want, body)
+		}
+	}
+	if strings.Contains(body, "qr-code") || strings.Contains(body, "Open in wallet") ||
+		strings.Contains(body, "Not paid, pay at the till") {
+		t.Fatalf("unchecked answer showed a replacement QR or pay-at-till status: %q", body)
+	}
 	paymentID, err := uuid.Parse(first[1])
 	if err != nil {
 		t.Fatal(err)
@@ -145,7 +180,10 @@ func TestOrderPayUncheckedMessagePaidTransitionAndOldInvoice(t *testing.T) {
 	rec = getPaymentStatus(f, orderID, paymentID, true)
 	assertEndsWait(t, rec)
 	if body := rec.Body.String(); !strings.Contains(body, "Paid") ||
-		!strings.Contains(body, `data-receipt-paid="`+orderID.String()+`"`) {
+		!strings.Contains(body, `data-receipt-paid="`+orderID.String()+`"`) ||
+		!strings.Contains(body, `id="receipt-payment-status"`) ||
+		!strings.Contains(body, `hx-swap-oob="true"`) ||
+		!strings.Contains(body, `class="receipt-paid"`) {
 		t.Fatalf("paid transition from unchecked poller = %q", body)
 	}
 
@@ -169,6 +207,17 @@ func TestOrderPayUncheckedMessagePaidTransitionAndOldInvoice(t *testing.T) {
 	}
 	if strings.Contains(body, "late=1") || strings.Contains(body, "If you already paid, wait here.") {
 		t.Fatalf("old invoice still offered late polling: %q", body)
+	}
+	for _, want := range []string{
+		`id="receipt-payment-status"`, `hx-swap-oob="true"`,
+		"We could not check your earlier payment. Ask staff before paying again.",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("old invoice unchecked answer missing receipt status %q: %q", want, body)
+		}
+	}
+	if strings.Contains(body, "Not paid, pay at the till") {
+		t.Fatalf("old invoice unchecked answer kept pay-at-till status: %q", body)
 	}
 	if f.wallet.Invoices() != invoices {
 		t.Fatal("a new invoice was made while the old one was unchecked")

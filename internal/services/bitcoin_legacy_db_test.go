@@ -78,3 +78,36 @@ func TestLegacyVerifiedSettingsRecoverOnSameAddressSave(t *testing.T) {
 		t.Fatalf("TurnOn after legacy recovery err = %v, want ErrBitcoinNotTested", err)
 	}
 }
+
+func TestLegacySettingsRefuseTestInvoiceBeforeWalletCall(t *testing.T) {
+	f := newPaymentFixtureBitcoinOff(t)
+	ctx := context.Background()
+	ownerID := newOwner(t, f.svc, auth.New(f.pool, time.Hour))
+	address := f.wallet.Address("shop")
+	seedLegacyVerifiedSettings(t, f, address)
+
+	if p, err := f.pay.CreateTestInvoice(ctx, ownerID); !errors.Is(err, services.ErrBitcoinAddress) {
+		t.Fatalf("legacy CreateTestInvoice = %+v, %v, want ErrBitcoinAddress", p, err)
+	}
+	if f.wallet.Invoices() != 0 {
+		t.Fatalf("legacy CreateTestInvoice called the wallet %d times", f.wallet.Invoices())
+	}
+	if countRows(t, f.pool, "payments") != 0 {
+		t.Fatal("refused legacy test invoice was stored")
+	}
+
+	if _, err := f.svc.Bitcoin.SetAddress(ctx, ownerID, address); err != nil {
+		t.Fatal(err)
+	}
+	test, err := f.pay.CreateTestInvoice(ctx, ownerID)
+	if err != nil {
+		t.Fatalf("CreateTestInvoice after legacy re-save: %v", err)
+	}
+	if test.Status != services.PaymentPending || test.OrderID != nil || f.wallet.Invoices() != 1 {
+		t.Fatalf("test invoice after legacy re-save = %+v, wallet calls = %d", test, f.wallet.Invoices())
+	}
+	settings, err := f.svc.Bitcoin.Get(ctx)
+	if err != nil || settings.AddressAt == nil || settings.Verified || settings.Enabled || settings.Ready() {
+		t.Fatalf("settings after re-save and test invoice = %+v, %v", settings, err)
+	}
+}

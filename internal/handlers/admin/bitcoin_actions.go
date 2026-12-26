@@ -80,6 +80,10 @@ func (h *Handler) BitcoinTest(w http.ResponseWriter, r *http.Request) {
 		h.renderBitcoin(w, r, "", "Save a Lightning address first.")
 		return
 	}
+	if settings.AddressAt == nil {
+		h.renderBitcoin(w, r, "", "Save the same address again before testing it.")
+		return
+	}
 	if _, err := h.Services.Payments.CreateTestInvoice(r.Context(), session.UserID); err != nil {
 		switch {
 		case bitcoinForbidden(err):

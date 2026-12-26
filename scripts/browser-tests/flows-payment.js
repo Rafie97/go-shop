@@ -29,6 +29,12 @@ function seedOrderPayment() {
 	return { orderID, orderNumber, paymentID };
 }
 
+function seedUncheckedOrderPayment() {
+	const order = seedOrderPayment();
+	sql(`UPDATE payments SET created_at = NOW() - interval '6 minutes' WHERE id = '${order.paymentID}'`);
+	return order;
+}
+
 function enableSettings() {
 	const at = new Date(Date.now() - 60_000).toISOString();
 	sql(`INSERT INTO app_settings (key, value, updated_at) VALUES
@@ -81,6 +87,17 @@ async function startPayment(page, orderID) {
 	await page.waitFor('!!document.querySelector("#bitcoin-pay a[href^=\\"lightning:\\"]")', 4000, 'wallet link');
 	await page.waitFor('!!document.querySelector("#bitcoin-pay [data-copy-text]")', 4000, 'copy button');
 	await page.waitFor('!!document.querySelector("#bitcoin-pay #payment-status")', 4000, 'status poller');
+}
+
+async function startUncheckedPayment(page, orderID) {
+	await page.evaluate(`(() => {
+		const box = document.createElement('div');
+		box.id = 'bitcoin-pay';
+		box.className = 'bitcoin-pay';
+		document.getElementById('receipt-content').appendChild(box);
+		htmx.ajax('POST', '/partials/orders/${orderID}/pay', { target: '#bitcoin-pay', swap: 'innerHTML' });
+	})()`);
+	await page.waitFor('!!document.querySelector("#bitcoin-pay .payment-unchecked")', 6000, 'unchecked payment box');
 }
 
 function markPaid(order) {
@@ -158,4 +175,35 @@ async function expiredThenPaid(page) {
 	}
 }
 
-module.exports = { paidTransition, expiredThenPaid };
+async function uncheckedThenPaid(page) {
+	const order = seedUncheckedOrderPayment();
+	try {
+		await openReceipt(page, order);
+		enableSettings();
+		await startUncheckedPayment(page, order.orderID);
+		await page.waitFor('(document.querySelector("#receipt-payment-status")?.innerText || "").includes("Ask staff before paying again.")', 4000, 'receipt status unchecked');
+		await page.waitFor('!!document.querySelector("#bitcoin-pay #payment-status")', 4000, 'late status poller');
+		const uncheckedView = await page.evaluate(`(() => ({
+			status: document.querySelector("#receipt-payment-status")?.innerText || "",
+			qr: !!document.querySelector('.qr-code'),
+			wallet: !!document.querySelector('a[href^="lightning:"]'),
+			copy: !!document.querySelector('[data-copy-text]'),
+			button: !!document.querySelector('#bitcoin-pay button'),
+			late: !!document.querySelector('#bitcoin-pay .payment-waiting'),
+		}))()`);
+		assert.match(uncheckedView.status, /Ask staff before paying again/, 'receipt status warns before paying again');
+		assert.doesNotMatch(uncheckedView.status, /Not paid, pay at the till/, 'receipt status does not say pay at the till');
+		assert.equal(uncheckedView.qr, false, 'unchecked view has no QR code');
+		assert.equal(uncheckedView.wallet, false, 'unchecked view has no wallet link');
+		assert.equal(uncheckedView.copy, false, 'unchecked view has no copy button');
+		assert.equal(uncheckedView.button, false, 'unchecked view offers no replacement code button');
+		assert.equal(uncheckedView.late, true, 'unchecked view keeps late polling');
+
+		markPaid(order);
+		await assertPaidView(page, order.orderID);
+	} finally {
+		clearSettings();
+	}
+}
+
+module.exports = { paidTransition, expiredThenPaid, uncheckedThenPaid };
