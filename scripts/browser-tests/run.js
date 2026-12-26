@@ -26,12 +26,12 @@ async function main() {
 	await page.clearCookies();
 
 	async function runCheck(name, fn, screenshotName = name) {
-		const started = Date.now();
+		const started = performance.now();
 		try {
 			await withTimeout(fn(), 10000, name);
 			page.assertNoErrors(name);
 			passed++;
-			console.log(`ok - ${name} (${Date.now() - started}ms)`);
+			console.log(`ok - ${name} (${Math.round(performance.now() - started)}ms)`);
 			return true;
 		} catch (err) {
 			failed++;
@@ -56,7 +56,9 @@ async function main() {
 		['shopper: review', () => shopperFlows.shopperReview(page, state)],
 		['staff: orders and review moderation', () => adminFlows.staffOrdersAndReviews(page, state)],
 		['staff: signs in from a second device with a recovery code', () => authenticatorFlows.loginSecondDevice(page, state)],
-		['staff: changes a role with an authenticator code', () => authenticatorFlows.changeRoleWithCode(page, state), () => waitForFreshStep(state)],
+		['staff: changes a role with an authenticator code', () => authenticatorFlows.changeRoleWithCode(page, state), async () => {
+			state.freshCodeTime = await waitForFreshStep(state);
+		}],
 	];
 	for (const [name, fn, before] of steps) {
 		if (before) {
