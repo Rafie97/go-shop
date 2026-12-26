@@ -425,6 +425,9 @@ async function renderReceiptPage(id) {
     const res = await postForm('/partials/receipts/detail', { receipt: JSON.stringify(receipt) });
     if (!res.ok) throw new Error('receipt render failed');
     container.innerHTML = await res.text();
+    if (window.htmx && typeof window.htmx.process === 'function') {
+      window.htmx.process(container);
+    }
   } catch (err) {
     console.error(err);
     container.innerHTML = '<p class="text-muted">Could not load this receipt.</p>';

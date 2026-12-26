@@ -216,7 +216,8 @@ CREATE TABLE IF NOT EXISTS payments (
     expires_at TIMESTAMPTZ NOT NULL,
     paid_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    checked_at TIMESTAMPTZ
+    checked_at TIMESTAMPTZ,
+    final_checked_at TIMESTAMPTZ
 );
 
 -- App settings (for setup status, etc)

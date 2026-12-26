@@ -25,6 +25,7 @@ const BitcoinBannerWindow = 7 * 24 * time.Hour
 
 var (
 	ErrBitcoinAddress     = errors.New("that is not a valid Lightning address")
+	ErrBitcoinNotReady    = errors.New("bitcoin is not ready")
 	ErrBitcoinNotTested   = errors.New("the address has not passed its test payment")
 	ErrBitcoinTestPayment = errors.New("that payment is not a paid test invoice")
 )
@@ -40,6 +41,12 @@ type BitcoinSettings struct {
 	Enabled    bool
 	VerifiedAt *time.Time
 	ChangedAt  *time.Time
+}
+
+// Ready reports whether shoppers may pay with bitcoin using this settings
+// snapshot.
+func (s *BitcoinSettings) Ready() bool {
+	return s.Address != "" && s.AddressAt != nil && s.Verified && s.Enabled
 }
 
 // ChangedRecently reports whether a verified address was replaced within the
@@ -111,7 +118,7 @@ func (s *BitcoinService) Get(ctx context.Context) (*BitcoinSettings, error) {
 // Ready reports whether shoppers can pay by bitcoin right now.
 func (s *BitcoinService) Ready(ctx context.Context) bool {
 	settings, err := s.Get(ctx)
-	return err == nil && settings.Address != "" && settings.Verified && settings.Enabled
+	return err == nil && settings.Ready()
 }
 
 type execQuerier interface {

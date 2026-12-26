@@ -8,7 +8,6 @@ import (
 	"errors"
 	"math"
 	"math/big"
-	"net/http"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,12 +17,15 @@ import (
 )
 
 const (
-	DefaultCoinbaseURL = "https://api.coinbase.com/v2/prices/BTC-USD/spot"
-	DefaultKrakenURL   = "https://api.kraken.com/0/public/Ticker?pair=XBTUSD"
+	DefaultCoinbaseURL = "https://api.exchange.coinbase.com/products/BTC-USD/ticker"
+	DefaultKrakenURL   = "https://api.kraken.com/0/public/Trades?pair=XBTUSD&count=1"
 
 	CacheTime = 60 * time.Second
 	MaxAge    = 10 * time.Minute
+	MaxAhead  = 2 * time.Minute
 	MaxDiff   = 0.02
+
+	maxQuoteUnix = 253402300799 // 9999-12-31T23:59:59Z
 )
 
 var (
@@ -37,14 +39,15 @@ var (
 
 // Service fetches and caches the price.
 type Service struct {
-	http        *safehttp.Client
-	coinbaseURL string
-	krakenURL   string
-	now         func() time.Time
-	mu          sync.Mutex
-	cachedPrice float64
-	cachedAt    time.Time
-	hasCache    bool
+	http          *safehttp.Client
+	coinbaseURL   string
+	krakenURL     string
+	now           func() time.Time
+	mu            sync.Mutex
+	cachedPrice   float64
+	cachedAt      time.Time
+	cachedQuoteAt time.Time
+	hasCache      bool
 }
 
 func New(httpClient *safehttp.Client) *Service {
@@ -62,12 +65,14 @@ type sourceResult struct {
 }
 
 // USDPerBTC returns the cached price or fetches both sources. Both sources
-// must answer with a positive number no older than 10 minutes and within 2%
-// of each other; the newer one is used.
+// must answer with a positive number and a quote time no older than 10
+// minutes and no more than 2 minutes in the future, and within 2% of each
+// other; the newer quote's price is used. The cache expires at the older
+// source quote time or after 60 seconds, whichever comes first.
 func (s *Service) USDPerBTC(ctx context.Context) (float64, error) {
 	now := s.now()
 	s.mu.Lock()
-	if s.hasCache && now.Sub(s.cachedAt) < CacheTime {
+	if s.hasCache && now.Sub(s.cachedAt) < CacheTime && now.Sub(s.cachedQuoteAt) <= MaxAge {
 		price := s.cachedPrice
 		s.mu.Unlock()
 		return price, nil
@@ -92,7 +97,8 @@ func (s *Service) USDPerBTC(ctx context.Context) (float64, error) {
 		}
 	}
 	for _, r := range results {
-		if r.at.Before(now.Add(-MaxAge)) {
+		age := now.Sub(r.at)
+		if age > MaxAge || age < -MaxAhead {
 			return 0, ErrPriceStale
 		}
 	}
@@ -104,54 +110,70 @@ func (s *Service) USDPerBTC(ctx context.Context) (float64, error) {
 		return 0, ErrPriceDisagree
 	}
 	chosen := results[0]
+	oldest := results[0].at
 	if results[1].at.After(chosen.at) {
 		chosen = results[1]
+	}
+	if results[1].at.Before(oldest) {
+		oldest = results[1].at
 	}
 	s.mu.Lock()
 	s.cachedPrice = chosen.price
 	s.cachedAt = now
+	s.cachedQuoteAt = oldest
 	s.hasCache = true
 	s.mu.Unlock()
 	return chosen.price, nil
 }
 
 func (s *Service) fetchSource(ctx context.Context, rawURL string, coinbase bool) (sourceResult, error) {
-	data, header, err := s.http.GetWithHeader(ctx, rawURL)
+	data, err := s.http.Get(ctx, rawURL)
 	if err != nil {
 		return sourceResult{}, err
 	}
-	at := s.now()
-	if rawDate := header.Get("Date"); rawDate != "" {
-		if parsed, err := http.ParseTime(rawDate); err == nil {
-			at = parsed
-		}
-	}
 	var amount string
+	var at time.Time
 	if coinbase {
 		var body struct {
-			Data struct {
-				Amount string `json:"amount"`
-			} `json:"data"`
+			Price string `json:"price"`
+			Time  string `json:"time"`
 		}
 		if err := json.Unmarshal(data, &body); err != nil {
 			return sourceResult{}, ErrPriceUnavailable
 		}
-		amount = body.Data.Amount
+		at, err = parseCoinbaseTime(body.Time)
+		if err != nil {
+			return sourceResult{}, err
+		}
+		amount = body.Price
 	} else {
 		var body struct {
-			Error  []string `json:"error"`
-			Result map[string]struct {
-				Close []string `json:"c"`
-			} `json:"result"`
+			Error  []string                   `json:"error"`
+			Result map[string]json.RawMessage `json:"result"`
 		}
 		if err := json.Unmarshal(data, &body); err != nil || len(body.Error) > 0 {
 			return sourceResult{}, ErrPriceUnavailable
 		}
-		for _, ticker := range body.Result {
-			if len(ticker.Close) > 0 {
-				amount = ticker.Close[0]
-				break
+		var row []json.RawMessage
+		for pair, raw := range body.Result {
+			if pair == "last" {
+				continue
 			}
+			var rows [][]json.RawMessage
+			if err := json.Unmarshal(raw, &rows); err != nil || len(rows) == 0 {
+				return sourceResult{}, ErrPriceUnavailable
+			}
+			row = rows[len(rows)-1]
+		}
+		if len(row) < 3 {
+			return sourceResult{}, ErrPriceUnavailable
+		}
+		if err := json.Unmarshal(row[0], &amount); err != nil {
+			return sourceResult{}, ErrPriceUnavailable
+		}
+		at, err = parseTradeTime(row[2])
+		if err != nil {
+			return sourceResult{}, err
 		}
 	}
 	value, err := parsePrice(amount)
@@ -159,6 +181,28 @@ func (s *Service) fetchSource(ctx context.Context, rawURL string, coinbase bool)
 		return sourceResult{}, err
 	}
 	return sourceResult{price: value, at: at}, nil
+}
+
+func parseCoinbaseTime(raw string) (time.Time, error) {
+	t, err := time.Parse(time.RFC3339Nano, raw)
+	if err != nil || t.Unix() <= 0 {
+		return time.Time{}, ErrPriceUnavailable
+	}
+	return t.UTC(), nil
+}
+
+func parseTradeTime(raw json.RawMessage) (time.Time, error) {
+	var secs float64
+	if err := json.Unmarshal(raw, &secs); err != nil || secs <= 0 || secs > maxQuoteUnix {
+		return time.Time{}, ErrPriceUnavailable
+	}
+	whole, frac := math.Modf(secs)
+	nsec := int64(math.Round(frac * 1e9))
+	if nsec >= int64(time.Second) {
+		whole++
+		nsec -= int64(time.Second)
+	}
+	return time.Unix(int64(whole), nsec).UTC(), nil
 }
 
 func parsePrice(raw string) (float64, error) {

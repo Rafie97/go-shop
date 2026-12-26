@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -26,10 +27,11 @@ const (
 )
 
 var (
-	ErrPaymentNotFound      = errors.New("payment not found")
-	ErrOrderNotPayable      = errors.New("order cannot be paid")
-	ErrInvoiceLimitPerOrder = errors.New("too many invoices for this order")
-	ErrTooManyOpenInvoices  = errors.New("too many unpaid invoices")
+	ErrPaymentNotFound          = errors.New("payment not found")
+	ErrOrderNotPayable          = errors.New("order cannot be paid")
+	ErrInvoiceLimitPerOrder     = errors.New("too many invoices for this order")
+	ErrTooManyOpenInvoices      = errors.New("too many unpaid invoices")
+	ErrPreviousInvoiceUnchecked = errors.New("the previous invoice could not be checked")
 )
 
 // Payment is one Lightning invoice. OrderID is nil for the owner's test.
@@ -57,6 +59,9 @@ type PaymentsService struct {
 	Now      func() time.Time
 	PollFast time.Duration
 	PollSlow time.Duration
+
+	checkMu sync.Mutex
+	checks  map[uuid.UUID]*paymentCheck
 }
 
 func NewPaymentsService(pool *pgxpool.Pool, wallet *lightning.Client, prices *price.Service) *PaymentsService {
@@ -93,13 +98,6 @@ func payableOrder(o *Order, now time.Time) error {
 		return ErrOrderNotPayable
 	}
 	return nil
-}
-
-func (s *PaymentsService) reusablePayment(ctx context.Context, orderID uuid.UUID, now time.Time) (*Payment, error) {
-	return scanPayment(s.pool.QueryRow(ctx,
-		`SELECT `+paymentColumns+` FROM payments
-		 WHERE order_id = $1 AND status = 'pending' AND created_at > $2 AND expires_at > $2
-		 ORDER BY created_at DESC LIMIT 1`, orderID, now.Add(-InvoiceReuseWindow)))
 }
 
 func (s *PaymentsService) GetPayment(ctx context.Context, id uuid.UUID) (*Payment, error) {

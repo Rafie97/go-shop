@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '../../static/js/store.js'), 'utf8');
 
-function makeEnv(reply) {
+function makeEnv(reply, options = {}) {
   const data = new Map();
   const posts = [];
   const toasts = [];
@@ -21,7 +21,7 @@ function makeEnv(reply) {
   };
   const document = {
     readyState: 'complete',
-    getElementById: () => null,
+    getElementById: (id) => (id === 'receipt-content' ? options.receiptContainer || null : null),
     querySelector: () => null,
     querySelectorAll: () => [],
     addEventListener: (type, fn) => { (listeners[type] = listeners[type] || []).push(fn); },
@@ -32,6 +32,7 @@ function makeEnv(reply) {
     addEventListener() {},
     location: { href: '/cart' },
   };
+  if (options.htmx) window.htmx = options.htmx;
   const context = vm.createContext({
     window, document, localStorage, console: { error() {}, warn() {} }, URLSearchParams, JSON,
     Date: { now: () => clock.now },
@@ -79,6 +80,20 @@ test('a changed cart, a finished order and an old key each get a new key', async
   env.clock.now += 16 * 60 * 1000;
   await env.run('checkoutCart()');
   assert.equal(new Set(env.posts.map(key)).size, 4);
+});
+
+test('a rendered receipt page lets htmx wire up the pay button', async () => {
+  const processed = [];
+  const container = { innerHTML: '' };
+  const htmx = { process: (element) => processed.push(element) };
+  const env = makeEnv(async () => ({
+    ok: true,
+    text: async () => '<button hx-post="/partials/orders/order-1/pay">Pay with bitcoin</button>',
+  }), { receiptContainer: container, htmx });
+  env.run("writeReceipts([{ id: 'order-1' }])");
+  await env.run("renderReceiptPage('order-1')");
+  assert.match(container.innerHTML, /Pay with bitcoin/);
+  assert.deepEqual(processed, [container]);
 });
 
 test('the shopper sees the reason the server gives', async () => {

@@ -68,9 +68,11 @@ func TestCheckPaymentRejectsHostileReplies(t *testing.T) {
 		wantErr bool
 	}{
 		{`{"status":"OK","settled":false,"preimage":null}`, false, false},
-		{`{"status":"OK","settled":true}`, false, false},
-		{`{"status":"OK","settled":true,"preimage":"zz"}`, false, false},
-		{`{"status":"OK","settled":true,"preimage":"00"}`, false, false},
+		{`{"status":"OK","settled":true}`, false, true},
+		{`{"status":"OK","settled":true,"preimage":null}`, false, true},
+		{`{"status":"OK","settled":true,"preimage":"zz"}`, false, true},
+		{`{"status":"OK","settled":true,"preimage":"00"}`, false, true},
+		{`{"status":"OK","settled":true,"preimage":"0000000000000000000000000000000000000000000000000000000000000000"}`, false, true},
 		{`{"status":"ERROR","reason":"Not found"}`, false, true},
 		{`{"settled":true}`, false, true},
 		{`not json`, false, true},

@@ -15,7 +15,7 @@ func TestCheckPaymentProofIdempotenceAndOverpaid(t *testing.T) {
 	f := newPaymentFixture(t)
 	ctx := context.Background()
 	orderID := f.createOrder(t, 10)
-	p1, err := f.pay.CreateInvoice(ctx, orderID, f.wallet.Address("shop"))
+	p1, err := f.pay.CreateInvoice(ctx, orderID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,8 +37,11 @@ func TestCheckPaymentProofIdempotenceAndOverpaid(t *testing.T) {
 	for _, mode := range []string{"settled-only", "wrong"} {
 		f.wallet.Set(func(w *fakes.Wallet) { w.Settled = true; w.VerifyMode = mode })
 		got, err := f.pay.CheckPayment(ctx, p1.ID)
-		if err != nil || got.Status != services.PaymentPending {
-			t.Fatalf("lie mode %s = %+v, %v", mode, got, err)
+		if err == nil || got != nil {
+			t.Fatalf("indeterminate mode %s = %+v, %v; want error", mode, got, err)
+		}
+		if current, err := f.pay.GetPayment(ctx, p1.ID); err != nil || current.Status != services.PaymentPending {
+			t.Fatalf("payment after mode %s = %+v, %v; want pending", mode, current, err)
 		}
 	}
 	f.wallet.Set(func(w *fakes.Wallet) { w.VerifyMode = "error" })
@@ -49,11 +52,13 @@ func TestCheckPaymentProofIdempotenceAndOverpaid(t *testing.T) {
 
 	// A second invoice for the same order exists before the first is paid.
 	f.clock.Advance(6 * time.Minute)
-	p2, err := f.pay.CreateInvoice(ctx, orderID, f.wallet.Address("shop"))
+	f.wallet.Set(func(w *fakes.Wallet) { w.Settled = false })
+	p2, err := f.pay.CreateInvoice(ctx, orderID)
 	if err != nil || p2.ID == p1.ID {
 		t.Fatalf("second invoice = %+v, %v", p2, err)
 	}
 
+	f.wallet.Set(func(w *fakes.Wallet) { w.Settled = true })
 	paid, err := f.pay.CheckPayment(ctx, p1.ID)
 	if err != nil || paid.Status != services.PaymentPaid || paid.PaidAt == nil {
 		t.Fatalf("paid = %+v, %v", paid, err)
@@ -84,7 +89,7 @@ func TestCheckPaymentExpiresAndRejectsBadStoredHash(t *testing.T) {
 	ctx := context.Background()
 	f.wallet.Set(func(w *fakes.Wallet) { w.Expiry = 5 * time.Second })
 	orderID := f.createOrder(t, 10)
-	p, err := f.pay.CreateInvoice(ctx, orderID, f.wallet.Address("shop"))
+	p, err := f.pay.CreateInvoice(ctx, orderID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +110,7 @@ func TestCheckPaymentExpiresAndRejectsBadStoredHash(t *testing.T) {
 
 	f.wallet.Set(func(w *fakes.Wallet) { w.Expiry = 10 * time.Minute })
 	order2 := f.createOrder(t, 10)
-	p2, err := f.pay.CreateInvoice(ctx, order2, f.wallet.Address("shop"))
+	p2, err := f.pay.CreateInvoice(ctx, order2)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -78,7 +78,7 @@ async function changeRoleWithCode(page, state) {
 	await page.waitFor('!!document.querySelector("[data-confirm-form]")', 4000, 'role confirm page');
 	assert.ok(await page.exists('form[data-confirm-form] input[name="confirm_code"]'), 'role change asks for a code');
 
-	const { code, step } = totp(state.authSecret);
+	const { code, step } = totp(state.authSecret, state.freshCodeTime);
 	await confirmItIsYou(page, 'ownerpass123', code);
 	state.lastUsedTOTPStep = Math.max(state.lastUsedTOTPStep, step);
 	await page.waitForText('Role saved.', 4000);

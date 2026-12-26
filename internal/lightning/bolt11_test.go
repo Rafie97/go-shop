@@ -123,10 +123,10 @@ func TestBOLT11KnownFieldsAndChecks(t *testing.T) {
 
 func TestParseHRPAmounts(t *testing.T) {
 	for _, tc := range []struct {
-		hrp    string
-		net    string
-		msat   int64
-		ok     bool
+		hrp  string
+		net  string
+		msat int64
+		ok   bool
 	}{
 		{"lnbc", "lnbc", 0, true},
 		{"lnbc1", "lnbc", 100_000_000_000, true},
@@ -170,6 +170,9 @@ func FuzzDecodeInvoice(f *testing.F) {
 		}
 		if inv.Network == "" || inv.AmountMsat < 0 || inv.Expiry <= 0 {
 			t.Fatalf("decoded impossible invoice: %+v", inv)
+		}
+		if !inv.ExpiresAt().After(inv.Timestamp) {
+			t.Fatalf("decoded invoice expires at %v, not after %v", inv.ExpiresAt(), inv.Timestamp)
 		}
 	})
 }

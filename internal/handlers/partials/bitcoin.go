@@ -1,7 +1,9 @@
 package partials
 
 import (
+	"context"
 	"encoding/base64"
+	"errors"
 	"log"
 	"net/http"
 	"time"
@@ -35,28 +37,40 @@ func (h *Handler) OrderPay(w http.ResponseWriter, r *http.Request) {
 		pages.PaymentFallback().Render(r.Context(), w)
 		return
 	}
-	ctx := r.Context()
-	if !h.Services.Bitcoin.Ready(ctx) {
-		pages.PaymentFallback().Render(ctx, w)
-		return
-	}
-	order, err := h.Services.Orders.Get(ctx, orderID)
+	order, err := h.Services.Orders.Get(r.Context(), orderID)
 	if err != nil {
-		pages.PaymentFallback().Render(ctx, w)
+		pages.PaymentFallback().Render(r.Context(), w)
 		return
 	}
-	settings, err := h.Services.Bitcoin.Get(ctx)
-	if err != nil {
-		pages.PaymentFallback().Render(ctx, w)
-		return
-	}
-	payment, err := h.Services.Payments.CreateInvoice(ctx, orderID, settings.Address)
+	createCtx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+	payment, err := h.Services.Payments.CreateInvoice(createCtx, orderID)
+	cancel()
 	if err != nil {
 		log.Printf("partials: creating invoice for order %s: %v", orderID, err)
-		pages.PaymentFallback().Render(ctx, w)
+		if current, getErr := h.Services.Orders.Get(r.Context(), orderID); getErr == nil && current.PaidAt != nil {
+			pages.PaymentPaid(current.ID.String(), current.PaidSat).Render(r.Context(), w)
+			return
+		}
+		if errors.Is(err, services.ErrPreviousInvoiceUnchecked) {
+			statusURL := ""
+			if payments, listErr := h.Services.Payments.PaymentsForOrder(r.Context(), orderID); listErr == nil && len(payments) > 0 {
+				last := payments[len(payments)-1]
+				for _, p := range payments {
+					if p.CreatedAt.After(last.CreatedAt) {
+						last = p
+					}
+				}
+				if time.Now().Sub(last.CreatedAt) < services.PollFastAge {
+					statusURL = "/partials/orders/" + orderID.String() + "/payment?payment_id=" + last.ID.String() + "&late=1"
+				}
+			}
+			pages.PaymentUnchecked(statusURL).Render(r.Context(), w)
+			return
+		}
+		pages.PaymentFallback().Render(r.Context(), w)
 		return
 	}
-	pages.PaymentPending(paymentView(order, payment)).Render(ctx, w)
+	pages.PaymentPending(paymentView(order, payment)).Render(r.Context(), w)
 }
 
 func paymentView(order *services.Order, payment *services.Payment) pages.PaymentView {
@@ -81,39 +95,87 @@ func paymentView(order *services.Order, payment *services.Payment) pages.Payment
 	return view
 }
 
+// endPaymentWait replaces the whole payment box, not just the poller, when an
+// answer ends the wait.
+func endPaymentWait(w http.ResponseWriter) {
+	w.Header().Set("HX-Retarget", "#bitcoin-pay")
+	w.Header().Set("HX-Reswap", "innerHTML")
+}
+
 // OrderPayment reports one invoice's state for the shopper's page, which
-// polls it every 3 seconds. It checks the payment before answering so "Paid"
-// appears promptly; a wallet error leaves the pending view up.
+// polls it every 3 seconds. It only reads the database: the background poller
+// is the one that asks the wallet, so a stream of status requests cannot
+// flood it.
 func (h *Handler) OrderPayment(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
 	orderID, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
-		pages.PaymentFallback().Render(r.Context(), w)
+		endPaymentWait(w)
+		pages.PaymentFallback().Render(ctx, w)
 		return
 	}
 	paymentID, err := uuid.Parse(r.URL.Query().Get("payment_id"))
 	if err != nil {
-		pages.PaymentFallback().Render(r.Context(), w)
+		endPaymentWait(w)
+		pages.PaymentFallback().Render(ctx, w)
 		return
 	}
-	// This route only reads the database: the background poller is the one
-	// that asks the wallet, so a stream of status requests cannot flood it.
-	payment, err := h.Services.Payments.GetPayment(r.Context(), paymentID)
-	// One shopper cannot look at or pay another order's invoice: the payment
-	// must belong to the order named in the URL.
-	if err != nil || payment.OrderID == nil || *payment.OrderID != orderID {
-		pages.PaymentFallback().Render(r.Context(), w)
-		return
-	}
-	switch payment.Status {
-	case services.PaymentPaid:
-		pages.PaymentPaid(orderID.String(), payment.AmountSat).Render(r.Context(), w)
-	case services.PaymentExpired:
-		pages.PaymentExpired(orderID.String()).Render(r.Context(), w)
-	default:
-		if time.Since(payment.CreatedAt) >= paymentVisibleFor || !time.Now().Before(payment.ExpiresAt) {
-			pages.PaymentExpired(orderID.String()).Render(r.Context(), w)
+	statusURL := "/partials/orders/" + orderID.String() + "/payment?payment_id=" + paymentID.String()
+	lateURL := statusURL + "&late=1"
+	late := r.URL.Query().Get("late") == "1"
+
+	payment, err := h.Services.Payments.GetPayment(ctx, paymentID)
+	if err != nil {
+		if errors.Is(err, services.ErrPaymentNotFound) {
+			endPaymentWait(w)
+			pages.PaymentFallback().Render(ctx, w)
 			return
 		}
-		pages.PaymentWaiting("/partials/orders/" + orderID.String() + "/payment?payment_id=" + paymentID.String()).Render(r.Context(), w)
+		// One failed read does not end the wait: keep polling.
+		if late {
+			pages.PaymentLateCheck(lateURL).Render(ctx, w)
+		} else {
+			pages.PaymentWaiting(statusURL).Render(ctx, w)
+		}
+		return
 	}
+	// One shopper cannot look at or pay another order's invoice: the payment
+	// must belong to the order named in the URL.
+	if payment.OrderID == nil || *payment.OrderID != orderID {
+		endPaymentWait(w)
+		pages.PaymentFallback().Render(ctx, w)
+		return
+	}
+	if payment.Status == services.PaymentPaid {
+		endPaymentWait(w)
+		pages.PaymentPaid(orderID.String(), payment.AmountSat).Render(ctx, w)
+		return
+	}
+	now := time.Now()
+	hidden := payment.Status == services.PaymentExpired ||
+		now.Sub(payment.CreatedAt) >= paymentVisibleFor ||
+		!now.Before(payment.ExpiresAt)
+	if !hidden {
+		waitURL := statusURL
+		if late {
+			waitURL = lateURL
+		}
+		pages.PaymentWaiting(waitURL).Render(ctx, w)
+		return
+	}
+	young := now.Sub(payment.CreatedAt) < services.PollFastAge
+	if late {
+		if young {
+			pages.PaymentLateCheck(lateURL).Render(ctx, w)
+		} else {
+			w.WriteHeader(http.StatusOK)
+		}
+		return
+	}
+	endPaymentWait(w)
+	paymentStatusURL := ""
+	if young {
+		paymentStatusURL = lateURL
+	}
+	pages.PaymentExpired(orderID.String(), paymentStatusURL).Render(ctx, w)
 }

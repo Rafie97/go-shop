@@ -101,6 +101,11 @@ func hrpForMsat(msat int64) string {
 // TestInvoice builds a structurally valid BOLT11 invoice for amountMsat
 // millisatoshis that the decoder accepts.
 func TestInvoice(amountMsat int64, paymentHash [32]byte, expiry time.Duration, now time.Time) string {
+	return TestInvoiceSeconds(amountMsat, paymentHash, uint64(expiry/time.Second), now)
+}
+
+// TestInvoiceSeconds is TestInvoice with the expiry given in whole seconds.
+func TestInvoiceSeconds(amountMsat int64, paymentHash [32]byte, secs uint64, now time.Time) string {
 	w := &bitWriter{}
 	w.writeBits(uint64(now.Unix()), 35)
 	w.writeBits(1, 5) // p
@@ -118,7 +123,6 @@ func TestInvoice(amountMsat int64, paymentHash [32]byte, expiry time.Duration, n
 	w.writeBytes(bytesRepeat(0x11, 32))
 	w.writeBits(0, 4)
 	w.writeBits(6, 5) // x
-	secs := uint64(expiry / time.Second)
 	nbits := 5
 	for nbits < 64 && (uint64(1)<<uint(nbits))-1 < secs {
 		nbits += 5

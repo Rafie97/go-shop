@@ -45,9 +45,9 @@ templ BitcoinPage(data BitcoinPageData, user *layouts.AdminUser) {
 					} else {
 						<p class="text-muted">No Lightning address saved yet. Shoppers pay at the till.</p>
 					}
-					if data.Settings.Verified && data.Settings.Enabled {
+					if data.Settings.Ready() {
 						<p><strong>Bitcoin is on.</strong> Shoppers see "Pay with bitcoin" on their receipts.</p>
-					} else if data.Settings.Verified {
+					} else if data.Settings.Verified && data.Settings.AddressAt != nil {
 						<p><strong>Bitcoin is off.</strong> The address passed its test; only the owner can turn bitcoin on again.</p>
 					} else if data.Settings.Address != "" {
 						<p class="text-muted">The address has not passed its test payment yet.</p>
@@ -73,7 +73,7 @@ templ BitcoinPage(data BitcoinPageData, user *layouts.AdminUser) {
 					}
 				}
 			}
-			if data.IsOwner && data.Settings.Address != "" && !(data.Settings.Verified && data.Settings.Enabled) {
+			if data.IsOwner && data.Settings.Address != "" && !data.Settings.Ready() {
 				@components.Card() {
 					@components.CardHeader("Test payment")
 					@components.CardBody() {

@@ -28,13 +28,21 @@ function totp(secret, ms = Date.now()) {
 	return { code: String(value % 1000000).padStart(6, '0'), step };
 }
 
-// waitForFreshStep waits for a new 30-second window so a TOTP code differs
-// from the one already used for linking. Call between timed tests.
-async function waitForFreshStep(state, bufferMs = 400) {
-	const target = (state.lastUsedTOTPStep + 1) * 30000 + bufferMs;
-	const wait = target - Date.now();
-	if (wait > 0) {
-		await new Promise((resolve) => setTimeout(resolve, wait));
+// Read the wall clock again after sleeping: the host clock can move backward.
+async function waitForFreshStep(state, {
+	now = Date.now,
+	sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+} = {}) {
+	const target = (state.lastUsedTOTPStep + 1) * 30000 + 400;
+	const deadline = performance.now() + 60_000;
+	for (;;) {
+		const current = now();
+		if (current >= target) return current;
+		const wait = target - current;
+		if (!Number.isFinite(wait) || wait > deadline - performance.now()) {
+			throw new Error('The wall clock did not reach a fresh authenticator code window');
+		}
+		await sleep(wait);
 	}
 }
 

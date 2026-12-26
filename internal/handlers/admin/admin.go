@@ -1073,7 +1073,7 @@ func (h *Handler) PasswordChange(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if errors.Is(err, services.ErrInvalidPassword) {
-			admin.PasswordPage("Current password is incorrect", h.getAdminUser(r)).Render(r.Context(), w)
+			admin.PasswordPage("Could not change your password. Check your current password or sign in again.", h.getAdminUser(r)).Render(r.Context(), w)
 			return
 		}
 		log.Printf("admin: changing own password: %v", err)

@@ -234,21 +234,39 @@ details. Remove the mark when the feature lands.
   payment hash, expiry; fixed field lengths, one `p` and one `s`, exactly one
   of `d`/`h`, valid features, recovery id and low-S with `n`, recoverable R)
   and checks the `verify` URL (LUD-21), reporting paid only when a returned
-  secret hashes to the invoice's payment hash. `PaymentsService` reuses an
-  order's pending invoice while it is under 5 minutes old, allows 5 invoices
-  per order and 200 unpaid invoices under 5 minutes old shop-wide, refuses
-  orders that are paid, closed or over 24 hours old, marks the payment and
-  order paid in one transaction (a second paid invoice sets `overpaid`), and
-  polls every unpaid invoice, expired ones included, every 3 seconds for 5
-  minutes, then at most every 10 minutes until it is an hour old and at most
-  once an hour up to 24 hours after creation (the slow pass runs every minute
-  and compares `payments.checked_at`, the time of the last wallet check), so an
-  abandoned invoice costs at most 30 wallet checks after its first 5 minutes;
-  it starts at startup so a restart loses nothing: a proof the wallet reports
-  late still marks an expired invoice (and its order) paid. `internal/price`
-  fetches USD/BTC from Coinbase and Kraken, caches for 60 seconds, refuses
-  sources older than 10 minutes or more than 2% apart, and rounds sats up with
-  exact rational math. `internal/safehttp` is the one client for outside URLs:
+  secret hashes to the invoice's payment hash; a settled answer whose preimage
+  is missing, malformed or does not match is an error (indeterminate), not an
+  unpaid answer, so the invoice stays eligible for a later check and no
+  replacement code is made. `PaymentsService` reuses an
+  order's pending invoice only from the current verified address and only when
+  it was created at or after `bitcoin_address_at`, under 5 minutes old and
+  unexpired; it allows 5 invoices per order and 200 unpaid invoices under 5
+  minutes old shop-wide, and refuses orders that are paid, closed or over 24
+  hours old. Before making a replacement invoice it checks every unpaid invoice
+  of the order concurrently within 4 seconds: any paid answer refuses the code
+  (the order is now paid); any check error refuses a new code and sends the
+  shopper to the till. It marks the payment and order paid in one transaction
+  (a second paid invoice sets `overpaid`). Concurrent checks of one invoice in
+  one process share one wallet call; two processes still serialise on the row
+  lock. It polls every unpaid invoice, expired ones included, on a fast lane
+  (16 concurrent slots, every 3 seconds for invoices under 7 minutes old) and
+  a slow lane (4 workers, every minute: every 10 minutes to an hour old, hourly
+  to 24 hours, then at once and every 6 hours until 30 days old). Both lanes
+  order by `checked_at NULLS FIRST, created_at`. `final_checked_at` is set only
+  after the wallet answers "not paid" when the invoice is past both 24 hours
+  and its expiry; a wallet error is not an answer. An invoice the wallet
+  answers costs at most 30 wallet checks after its first 7 minutes; retries for
+  an unanswered final reconciliation every 6 hours until 30 days are on top of
+  that ordinary schedule bound. The poller starts at startup so a restart loses
+  nothing: a proof the wallet reports late still marks an expired invoice (and
+  its order) paid. `internal/price` fetches USD/BTC from the Coinbase Exchange
+  ticker and Kraken's last trade, takes the quote time from each reply (not the
+  HTTP `Date` header), caches for 60 seconds or until the older source quote
+  passes its age limit (even when the newer quote's price is used), refuses
+  quote times missing,
+  invalid, older than 10 minutes or more than 2 minutes in the future, refuses
+  sources more than 2% apart, and rounds sats up with exact rational math.
+  `internal/safehttp` is the one client for outside URLs:
   HTTPS only, public IPs only (private, loopback, link-local, IPv6-mapped and
   the IPv4-in-IPv6 ranges 64:ff9b::/96, 64:ff9b:1::/48 and 2002::/16 refused,
   all resolved addresses checked, checked again after every redirect),
@@ -257,11 +275,21 @@ details. Remove the mark when the feature lands.
   who may also turn bitcoin off at once with no code): the owner saves their
   Lightning address, gets a 1,000-sat test invoice, and confirms with their
   password and authenticator code that the money arrived; only then (and only
-  after the wallet's proof) does "Pay with bitcoin" appear to shoppers. A
-  changed address needs a new test and every admin sees a banner for 7 days;
-  an old paid test invoice never re-verifies an address (only an invoice
-  created after the current address was saved does). Only the owner can turn
-  bitcoin back on. Shoppers' receipts (`POST
+  after the wallet's proof) does "Pay with bitcoin" appear to shoppers. Owner
+  writes recheck ownership and write their audit entry in the same transaction
+  as the settings change (saving the same versioned address changes and logs
+  nothing; legacy verified rows with no `bitcoin_address_at` recover by
+  re-saving the same address, recording a fresh version, clearing
+  verified/enabled and writing the audit entry atomically, and the admin page
+  shows unversioned rows as unverified and off); creating a test invoice also
+  rechecks ownership and that the address version
+  did not change across the wallet call. Emergency off rechecks the actor's
+  current `bitcoin_emergency` permission and still turns bitcoin off when the
+  audit entry cannot be written, after rechecking that permission. A changed
+  address needs a new test and every admin sees a banner for 7 days; an old
+  paid test invoice never re-verifies an address (only an invoice created after
+  the current address was saved does). Only the owner can turn bitcoin back
+  on. Shoppers' receipts (`POST
   /partials/receipts/detail`) show "Pay with bitcoin" only when bitcoin is on
   and a price is available; `POST /partials/orders/{id}/pay` (own rate limit,
   random order ID is the permission) makes or reuses an invoice and shows the
@@ -269,12 +297,22 @@ details. Remove the mark when the feature lands.
   copy; `GET /partials/orders/{id}/payment` is polled with a plain `every 3s`
   trigger, only reads the database (the background poller asks the wallet),
   says "Paid" (and marks the browser's saved receipt paid) or, after
-  5 minutes, hides the invoice and offers a new code. Inside the payment box
-  `PaymentWaiting` replaces itself (`outerHTML`); expired/paid answers target
-  `#bitcoin-pay` on the receipt. Wallet, price or bitcoin failures answer "pay
-  at the till", never an error page. Staff pages show a PAID badge, the sat
-  amount and a warning that cancelling a paid order is not a refund; a second
-  paid invoice marks the order PAID TWICE with `orders.paid_sat` summed.
+  5 minutes, hides the invoice and offers a new code; while the payment is
+  under 7 minutes old the hidden screen still polls with `late=1` ("If you
+  already paid, wait here") until the late check window ends. Inside the
+  payment box `PaymentWaiting` and `PaymentLateCheck` replace themselves
+  (`outerHTML`); expired/paid answers target `#bitcoin-pay` on the receipt.
+  `POST /partials/orders/{id}/pay` gives invoice creation a 12-second context
+  but renders with the request context. On an error it shows "Paid" when the
+  order is paid (including when reconciliation found an earlier payment); when
+  the previous invoice could not be checked it shows "We could not check your
+  earlier payment. Ask staff before paying again." with no new QR, and keeps
+  the late poller on the last invoice while it is under 7 minutes old, so a
+  later paid answer still replaces the box with Paid. Other wallet, price or
+  bitcoin failures answer "pay at the till", never an error page. Staff pages
+  show a PAID badge, the sat amount and a warning that cancelling a paid order
+  is not a refund; a second paid invoice marks the order PAID TWICE with
+  `orders.paid_sat` summed.
 - **Orders**: `POST /partials/cart/checkout` re-prices the cart and stores an
   unpaid order in `orders`/`order_items` (`services.OrdersService`), then
   returns the receipt the browser keeps. Names, prices and totals are copied

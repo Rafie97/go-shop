@@ -10,13 +10,13 @@ import (
 )
 
 // TestCheckDueBacksOffForAbandonedInvoice counts the wallet checks made after
-// the first 5 minutes of one unpaid invoice over 24 hours, with an injected
+// the first fast window of one unpaid invoice over 24 hours, with an injected
 // clock stepping the real poller intervals.
 func TestCheckDueBacksOffForAbandonedInvoice(t *testing.T) {
 	f := newPaymentFixture(t)
 	ctx := context.Background()
 	orderID := f.createOrder(t, 10)
-	p, err := f.pay.CreateInvoice(ctx, orderID, f.wallet.Address("shop"))
+	p, err := f.pay.CreateInvoice(ctx, orderID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,20 +24,20 @@ func TestCheckDueBacksOffForAbandonedInvoice(t *testing.T) {
 	if err := f.pay.CheckDue(ctx, false); err != nil {
 		t.Fatal(err)
 	}
-	for elapsed := services.PollFastEvery; elapsed < services.InvoiceReuseWindow; elapsed += services.PollFastEvery {
+	for elapsed := services.PollFastEvery; elapsed < services.PollFastAge; elapsed += services.PollFastEvery {
 		f.clock.Advance(services.PollFastEvery)
 		if err := f.pay.CheckDue(ctx, false); err != nil {
 			t.Fatal(err)
 		}
 	}
 	fastCalls := f.wallet.Calls()
-	if fastCalls < 90 {
-		t.Fatalf("fast wallet calls in the first 5 minutes = %d, want about 100", fastCalls)
+	if fastCalls < 130 {
+		t.Fatalf("fast wallet calls in the first 7 minutes = %d, want about 140", fastCalls)
 	}
 
 	var calls int
 	var lastCheck time.Time
-	for elapsed := services.InvoiceReuseWindow + services.PollSlowEvery; elapsed <= services.PollMaxAge; elapsed += services.PollSlowEvery {
+	for elapsed := services.PollFastAge + services.PollSlowEvery; elapsed <= services.PollMaxAge; elapsed += services.PollSlowEvery {
 		f.clock.Advance(services.PollSlowEvery)
 		if err := f.pay.CheckDue(ctx, true); err != nil {
 			t.Fatal(err)
@@ -48,7 +48,7 @@ func TestCheckDueBacksOffForAbandonedInvoice(t *testing.T) {
 		}
 	}
 	if calls < 20 || calls > 30 {
-		t.Fatalf("wallet calls after the first 5 minutes over 24 hours = %d, want 20 to 30 (10-minute then hourly checks)", calls)
+		t.Fatalf("wallet calls after the first 7 minutes over 24 hours = %d, want 20 to 30 (10-minute then hourly checks)", calls)
 	}
 
 	var checkedAt *time.Time
@@ -67,13 +67,13 @@ func TestCheckDueRecordsProofFirstReportedAtHour3(t *testing.T) {
 	f := newPaymentFixture(t)
 	ctx := context.Background()
 	orderID := f.createOrder(t, 10)
-	p, err := f.pay.CreateInvoice(ctx, orderID, f.wallet.Address("shop"))
+	p, err := f.pay.CreateInvoice(ctx, orderID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	created := f.clock.Now()
 
-	for elapsed := time.Duration(0); elapsed < services.InvoiceReuseWindow; elapsed += services.PollFastEvery {
+	for elapsed := time.Duration(0); elapsed < services.PollFastAge; elapsed += services.PollFastEvery {
 		if err := f.pay.CheckDue(ctx, false); err != nil {
 			t.Fatal(err)
 		}

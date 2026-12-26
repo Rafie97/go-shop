@@ -52,22 +52,48 @@ templ PaymentPending(v PaymentView) {
 // (outerHTML) every 3 seconds until the payment is paid or the invoice is
 // too old.
 templ PaymentWaiting(statusURL string) {
-	<div id="payment-status" class="payment-waiting" hx-get={ statusURL } hx-trigger="every 3s" hx-swap="outerHTML">
+	<div id="payment-status" class="payment-waiting" hx-get={ statusURL } hx-trigger="every 3s" hx-target="this" hx-swap="outerHTML" hx-sync="#bitcoin-pay:drop">
 		Waiting for payment…
 	</div>
 }
 
 // PaymentExpired hides the invoice after five minutes and offers a new code.
-templ PaymentExpired(orderID string) {
+// While statusURL is set the shopper can wait for a payment already on its
+// way to be recorded.
+templ PaymentExpired(orderID string, statusURL string) {
 	<div class="payment-box payment-expired">
 		<p>That invoice is too old to show. Do not pay it again; it may still work.</p>
-		<button class="btn btn-primary" hx-post={ "/partials/orders/" + orderID + "/pay" } hx-target="#bitcoin-pay" hx-swap="innerHTML">Get a new code</button>
+		if statusURL != "" {
+			@PaymentLateCheck(statusURL)
+		}
+		<button class="btn btn-primary" hx-post={ "/partials/orders/" + orderID + "/pay" } hx-target="#bitcoin-pay" hx-swap="innerHTML" hx-sync="#bitcoin-pay:replace" hx-disabled-elt="this">Get a new code</button>
+	</div>
+}
+
+// PaymentUnchecked is shown when an earlier invoice could not be checked.
+// While statusURL is set the last invoice is still in its late check window;
+// no new invoice or QR code is shown.
+templ PaymentUnchecked(statusURL string) {
+	<div class="payment-box payment-unchecked">
+		<p class="receipt-unpaid">We could not check your earlier payment. Ask staff before paying again.</p>
+		if statusURL != "" {
+			@PaymentLateCheck(statusURL)
+		}
+	</div>
+}
+
+// PaymentLateCheck polls after the invoice is hidden, while the money may
+// still be on its way.
+templ PaymentLateCheck(statusURL string) {
+	<div id="payment-status" class="payment-waiting" hx-get={ statusURL } hx-trigger="every 3s" hx-target="this" hx-swap="outerHTML" hx-sync="#bitcoin-pay:drop">
+		If you already paid, wait here. This page will show it.
 	</div>
 }
 
 // PaymentPaid is shown when the wallet proved the payment. The data attribute
 // lets the browser mark its saved receipt paid.
 templ PaymentPaid(orderID string, amountSat int64) {
+	<p id="receipt-payment-status" class="receipt-paid" hx-swap-oob="true">Paid</p>
 	<div class="payment-box payment-paid" data-receipt-paid={ orderID }>
 	<h2>Paid</h2>
 		<p>{ fmt.Sprintf("%d sats", amountSat) } received. Show this to staff or keep the receipt.</p>

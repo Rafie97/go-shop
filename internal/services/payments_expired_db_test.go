@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-		"github.com/google/uuid"
+	"github.com/google/uuid"
 	"github.com/rafa/go-shop/internal/fakes"
 	"github.com/rafa/go-shop/internal/services"
 )
@@ -16,7 +16,7 @@ func TestExpiredPaymentCountsWhenWalletProvesItLater(t *testing.T) {
 	ctx := context.Background()
 	f.wallet.Set(func(w *fakes.Wallet) { w.Expiry = 5 * time.Second })
 	orderID := f.createOrder(t, 10)
-	p, err := f.pay.CreateInvoice(ctx, orderID, f.wallet.Address("shop"))
+	p, err := f.pay.CreateInvoice(ctx, orderID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func TestCheckDueKeepsCheckingExpiredPaymentsForADay(t *testing.T) {
 	ctx := context.Background()
 	f.wallet.Set(func(w *fakes.Wallet) { w.Expiry = 5 * time.Second })
 	orderID := f.createOrder(t, 10)
-	p, err := f.pay.CreateInvoice(ctx, orderID, f.wallet.Address("shop"))
+	p, err := f.pay.CreateInvoice(ctx, orderID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,9 +72,10 @@ func TestCheckDueKeepsCheckingExpiredPaymentsForADay(t *testing.T) {
 		t.Fatal("order stayed unpaid after the late proof")
 	}
 
-	// Past 24 hours the poller stops asking.
+	// Past 24 hours the poller makes one final check, then stops.
+	f.wallet.Set(func(w *fakes.Wallet) { w.Settled = false })
 	orderB := f.createOrder(t, 10)
-	pB, err := f.pay.CreateInvoice(ctx, orderB, f.wallet.Address("shop"))
+	pB, err := f.pay.CreateInvoice(ctx, orderB)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,8 +88,18 @@ func TestCheckDueKeepsCheckingExpiredPaymentsForADay(t *testing.T) {
 	if err := f.pay.CheckDue(ctx, true); err != nil {
 		t.Fatal(err)
 	}
-	if f.wallet.Calls() != calls {
-		t.Fatal("poller checked a payment older than 24 hours")
+	if f.wallet.Calls() != calls+1 {
+		t.Fatalf("final checks after 24 hours = %d, want 1", f.wallet.Calls()-calls)
+	}
+	var finalChecked *time.Time
+	if err := f.pool.QueryRow(ctx, `SELECT final_checked_at FROM payments WHERE id = $1`, pB.ID).Scan(&finalChecked); err != nil || finalChecked == nil {
+		t.Fatalf("final_checked_at = %v, %v", finalChecked, err)
+	}
+	if err := f.pay.CheckDue(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if f.wallet.Calls() != calls+1 {
+		t.Fatal("poller kept checking a payment after its final answer")
 	}
 }
 
@@ -97,7 +108,7 @@ func TestExpiredPaymentAlreadyExpiredStaysExpiredWhenUnpaid(t *testing.T) {
 	ctx := context.Background()
 	f.wallet.Set(func(w *fakes.Wallet) { w.Expiry = 5 * time.Second })
 	orderID := f.createOrder(t, 10)
-	p, err := f.pay.CreateInvoice(ctx, orderID, f.wallet.Address("shop"))
+	p, err := f.pay.CreateInvoice(ctx, orderID)
 	if err != nil {
 		t.Fatal(err)
 	}

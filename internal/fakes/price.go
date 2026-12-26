@@ -2,8 +2,11 @@ package fakes
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -35,20 +38,41 @@ func (p *PriceFeed) Close() { p.server.Close() }
 func (p *PriceFeed) CoinbaseURL() string { return p.server.URL + "/coinbase" }
 func (p *PriceFeed) KrakenURL() string   { return p.server.URL + "/kraken" }
 
-// SetPrices makes both sources quote usd with the given time (in their Date
-// headers). An empty usd is written as a string that is not a number.
+// SetPrices makes both sources quote usd at the given time (in their Date
+// headers and in the quote bodies). An empty usd is written as a string that
+// is not a number.
 func (p *PriceFeed) SetPrices(usd string, at time.Time) {
-	cb, _ := json.Marshal(map[string]any{"data": map[string]any{"amount": usd, "base": "BTC", "currency": "USD"}})
-	kr, _ := json.Marshal(map[string]any{
-		"error": []any{},
-		"result": map[string]any{
-			"XXBTZUSD": map[string]any{"c": []string{usd, "0.1"}},
-		},
-	})
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.cb = sourceReply{status: http.StatusOK, body: string(cb), at: at}
-	p.kr = sourceReply{status: http.StatusOK, body: string(kr), at: at}
+	p.cb = sourceReply{status: http.StatusOK, body: CoinbaseBody(usd, at), at: at}
+	p.kr = sourceReply{status: http.StatusOK, body: KrakenBody(usd, at), at: at}
+}
+
+// CoinbaseBody is a Coinbase Exchange ticker reply quoting usd at at.
+func CoinbaseBody(usd string, at time.Time) string {
+	body, _ := json.Marshal(map[string]any{
+		"price": usd,
+		"time":  at.UTC().Format(time.RFC3339Nano),
+	})
+	return string(body)
+}
+
+// KrakenBody is a Kraken recent-trades reply with one trade quoting usd at at.
+func KrakenBody(usd string, at time.Time) string {
+	frac := ""
+	if nsec := at.Nanosecond(); nsec != 0 {
+		frac = "." + strings.TrimRight(fmt.Sprintf("%09d", nsec), "0")
+	}
+	stamp := strconv.FormatInt(at.Unix(), 10) + frac
+	trade := []any{usd, "0.1", json.RawMessage(stamp), "s", "l", "", 123383534}
+	body, _ := json.Marshal(map[string]any{
+		"error": []any{},
+		"result": map[string]any{
+			"XXBTZUSD": []any{trade},
+			"last":     stamp,
+		},
+	})
+	return string(body)
 }
 
 func (p *PriceFeed) SetCoinbase(status int, body string, at time.Time) {

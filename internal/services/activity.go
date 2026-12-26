@@ -12,19 +12,24 @@ import (
 // Action names recorded in activity_log. Add new ones here so the activity
 // page can give each a label.
 const (
-	ActivityRoleCreate          = "role.create"
-	ActivityRoleUpdate          = "role.update"
-	ActivityRoleDelete          = "role.delete"
-	ActivityOwnerTransfer       = "owner.transfer"
-	ActivityOwnerPromote        = "owner.promote"
-	ActivityStaffCreate         = "staff.create"
-	ActivityStaffRole           = "staff.role"
-	ActivityStaffPasswordReset  = "staff.password_reset"
-	ActivityStaffPasswordChange = "staff.password_change"
-	ActivityStaffDisable        = "staff.disable"
-	ActivityStaffEnable         = "staff.enable"
-	ActivityItemCreate          = "item.create"
-	ActivityItemPrice           = "item.price"
+	ActivityRoleCreate            = "role.create"
+	ActivityRoleUpdate            = "role.update"
+	ActivityRoleDelete            = "role.delete"
+	ActivityOwnerTransfer         = "owner.transfer"
+	ActivityOwnerPromote          = "owner.promote"
+	ActivityStaffCreate           = "staff.create"
+	ActivityStaffRole             = "staff.role"
+	ActivityStaffPasswordReset    = "staff.password_reset"
+	ActivityStaffPasswordChange   = "staff.password_change"
+	ActivityStaffDisable          = "staff.disable"
+	ActivityStaffEnable           = "staff.enable"
+	ActivityItemCreate            = "item.create"
+	ActivityItemPrice             = "item.price"
+	ActivityBitcoinAddressSet     = "bitcoin.address.set"
+	ActivityBitcoinAddressChanged = "bitcoin.address.changed"
+	ActivityBitcoinTest           = "bitcoin.test"
+	ActivityBitcoinOn             = "bitcoin.on"
+	ActivityBitcoinOff            = "bitcoin.off"
 )
 
 // ActivityPageSize is how many entries the activity page shows at once.
